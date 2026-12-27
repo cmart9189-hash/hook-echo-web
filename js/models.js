@@ -5,7 +5,7 @@
 // runs, each hour from the newest that has it.
 import './grid.js';
 import './grib.js';
-import { net, sleep, clamp } from './util.js';
+import { net, file, sleep, clamp } from './util.js';
 import { FIELDS } from './modelfields.js';
 import { sampleModel } from './modellayer.js';
 
@@ -191,7 +191,7 @@ class Pool {                                                      // two workers
   constructor() { this.ws = []; this.wait = new Map(); this.id = 0; }
   start() { return this.up = this.up || this.begin().catch(e => { this.up = null; throw e; }); }
   async begin() {
-    const src = await Promise.all(['grid', 'grib', 'model-worker'].map(n => fetch(`js/${n}.js`).then(r => r.text())));
+    const src = await Promise.all(['grid', 'grib', 'model-worker'].map(n => file(`js/${n}.js`, 'text')));
     const url = URL.createObjectURL(new Blob([src.join('\n')], { type: 'text/javascript' }));
     for (let i = 0; i < (navigator.hardwareConcurrency > 2 ? 2 : 1); i++) {
       const w = new Worker(url); w.busy = 0; this.ws.push(w);

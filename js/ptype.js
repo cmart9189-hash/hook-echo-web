@@ -3,7 +3,7 @@
 // looks far above the ground, and cannot tell what arrives there.
 import './grid.js';
 import './ptypelogic.js';
-import { net, GB } from './util.js';
+import { net, file, GB } from './util.js';
 import { MODELS, readIndex, pick, requests } from './models.js';
 import { lut, table, TYPES, N } from './palettes.js';
 
@@ -42,7 +42,7 @@ export class Falls extends EventTarget {
 
   worker(msg, tr) {
     this.w = this.w || (async () => {
-      const src = await Promise.all(['grid', 'j2k', 'grib', 'ptypelogic', 'ptype-worker'].map(n => fetch(`js/${n}.js`).then(r => r.text()))), w = new Worker(URL.createObjectURL(new Blob([src.join('\n')], { type: 'text/javascript' })));
+      const src = await Promise.all(['grid', 'j2k', 'grib', 'ptypelogic', 'ptype-worker'].map(n => file(`js/${n}.js`, 'text'))), w = new Worker(URL.createObjectURL(new Blob([src.join('\n')], { type: 'text/javascript' })));
       w.onmessage = ({ data: { id, r, err } }) => { const p = this.wait.get(id); this.wait.delete(id); if (p) err ? p[1](new Error(err)) : p[0](r); }; w.onerror = e => { for (const p of this.wait.values()) p[1](new Error(e.message || 'The worker stopped')); this.wait.clear(); this.w = null; }; return w;
     })().catch(e => { this.w = null; throw e; });
     return this.w.then(w => new Promise((ok, no) => { const id = ++this.id; this.wait.set(id, [ok, no]); w.postMessage({ id, ...msg }, tr); }));

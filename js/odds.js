@@ -146,7 +146,7 @@ export class Odds {
   spin() {                                                         // its rotation, by a radar close to it, and at the time of the page
     const { x, past } = this.page, E = this.engine, t = past ? x.t : Date.now(), q = O.at(x.s, Math.min(HOUR, t - x.F.t)), n = nearest(q.lat, q.lon, 1, t), i = E.siteInfo(), F = E.frames; if (S.src !== 'site') setSource('site');
     if (!E.archive === past || !(i && inverse(q.lat, q.lon, i[3], i[4]).d < Math.max(16e4, 1.5 * n.d))) setSite(n.s[0], { fly: false, at: past ? t : null }); else if (!S.playing && F.length) goTo(past ? F.reduce((b, f, k) => Math.abs(f.t - t) < Math.abs(F[b].t - t) ? k : b, 0) : F.length - 1);
-    E.setProduct('SRV'); if (E.elev !== null) E.setTilt(null); chips(); cells(); paint(); if (!this.page) this.detail(x); this.go(this.seen());      // another tab or time closes the page
+    ctx.split.show('SRV'); if (E.elev !== null) E.setTilt(null); chips(); cells(); paint(); if (!this.page) this.detail(x); this.go(this.seen());      // another tab or time closes the page
   }
   // The open page. While it is about now it goes along with its storm: with every new file its numbers take the place of the old ones, whatever picture is on screen. The page of a past storm stays at its time.
   write() {

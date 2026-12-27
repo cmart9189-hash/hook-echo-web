@@ -1,5 +1,5 @@
 // The airport weather reports on the map (METAR): which ones to ask for, which of them fit on the screen, and the sheet a tap opens.
-import { net, csv, clock, ago, esc, settings, saveSettings, isoUTC } from './util.js';
+import { net, file, csv, clock, ago, esc, settings, saveSettings, isoUTC } from './util.js';
 import { inverse, compass } from './geo.js';
 import * as ov from './overlays.js';
 import * as M from './metar.js';
@@ -62,7 +62,7 @@ export function page(x, station, past) {                          // [title, htm
 
 export class Obs {
   constructor(map, sheet, overlay) { Object.assign(this, { map, sheet, overlay, live: new Map(), asked: new Map(), jobs: {}, known: null, view: null, old: null, t: 0, box: null }); }
-  list() { return this.wait || (this.wait = fetch('stations.json').then(r => r.json()).then(J => { this.known = new Map(); for (const st in J) for (const [id, n, lat, lon, rank] of J[st]) this.known.set(id, { id, n, st, lat, lon, rank }); this.tune(); }).catch(() => { this.wait = null; })); }
+  list() { return this.wait || (this.wait = file('stations.json').then(J => { this.known = new Map(); for (const st in J) for (const [id, n, lat, lon, rank] of J[st]) this.known.set(id, { id, n, st, lat, lon, rank }); this.tune(); }).catch(() => { this.wait = null; })); }
   show(view) { this.view = settings.layers.metars && ov.fits('metars', view) ? view : null; if (this.view) { this.draw(); this.load(); } }
   tune() { this.key = ''; if (!this.known) return; const box = usual(settings.metars); this.room = spread([...this.known.values()].map(s => ({ ...s, box }))); this.draw(); }      // something else is to be shown
   moved() { clearTimeout(this.soon); this.soon = setTimeout(() => this.load(), 250); }

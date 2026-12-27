@@ -10,11 +10,25 @@
   W.HookHalt = function (why, more) {
     if (open || !document.body) { if (!open) document.addEventListener('DOMContentLoaded', function () { W.HookHalt(why, more); }); return; }
     open = true; var T = TEXT[why] || TEXT.part, e = document.createElement('div'), put = function (tag, text, name) { if (!text) return null; var x = document.createElement(tag); x.textContent = text; if (name) x.className = name; e.appendChild(x); return x; };
-    e.id = 'halt'; e.setAttribute('role', 'alert'); put('h1', T[0]); put('p', T[1]); put('p', T[2]); put('p', more ? String(more).slice(0, 200) : '', 'dim small'); put('button', 'Try again', 'btn').onclick = function () { location.reload(); }; document.body.appendChild(e);
+    e.id = 'halt'; e.setAttribute('role', 'alert'); put('h1', T[0]); put('p', T[1]); put('p', T[2]); put('p', more ? String(more).slice(0, 200) : '', 'dim small'); put('button', 'Try again', 'btn').onclick = function () { this.disabled = true; this.textContent = 'One moment'; again(); }; document.body.appendChild(e);
   };
-  var fits = 'noModule' in document.createElement('script') && W.WebAssembly && W.DecompressionStream && W.TransformStream && W.OffscreenCanvas && W.createImageBitmap && [].findLast && W.AbortSignal && AbortSignal.prototype.throwIfAborted;
+  // What the browser itself still has of this page may be of two versions, so all of it is fetched anew. If a newer version lies ready on this device (js/offline.js), or can be had, that one takes over.
+  function again() {
+    var SW = navigator.serviceWorker, done = false, go = function () { if (!done) { done = true; location.reload(); } }; if (!W.fetch || !W.Promise) return go(); setTimeout(go, 15000);
+    var take = function (w) { SW.addEventListener('controllerchange', go); w.postMessage('go'); setTimeout(go, 4000); }, files = [location.href.split('#')[0]];
+    [].forEach.call(document.querySelectorAll('script[src],link[rel=stylesheet],link[rel=modulepreload]'), function (e) { files.push(e.src || e.href); });
+    var anew = function () { Promise.all(files.map(function (u) { return fetch(u, { cache: 'reload' }).then(function (r) { return r.blob(); }).then(null, function () {}); })).then(go, go); };
+    (SW && SW.getRegistration ? SW.getRegistration() : Promise.resolve()).then(function (r) {
+      if (!r) return anew(); if (r.waiting) return take(r.waiting);
+      return r.update().then(null, function () {}).then(function () { var w = r.installing || r.waiting; if (!w) return anew(); var see = function () { if (w.state === 'installed') take(w); if (w.state === 'redundant') go(); }; w.addEventListener('statechange', see); see(); });
+    }).then(null, go);
+  }
+  var fits = 'noModule' in document.createElement('script') && W.WebAssembly && W.DecompressionStream && W.TransformStream && W.OffscreenCanvas && W.createImageBitmap && [].findLast && W.AbortSignal && AbortSignal.prototype.throwIfAborted && W.CSS && CSS.supports && CSS.supports('selector(:has(a))');
   try { new RegExp('(?<=a)b'); } catch (e) { fits = false; }
   if (!fits) W.HookHalt('old');
-  // a script of the app that did not arrive. The browser tells it to the script's own element only
-  W.addEventListener('error', function (e) { var t = e.target; if (t && t.tagName === 'SCRIPT') W.HookHalt('part'); }, true);
+  // A script or a style sheet of the app that did not arrive: the browser tells it to their own elements only. Or scripts of two versions, which do not go together: that is said to the window.
+  W.addEventListener('error', function (e) {
+    var t = e.target, up = document.body && document.body.classList.contains('ready'); if (up) return; if (t && (t.tagName === 'SCRIPT' || t.tagName === 'LINK' && t.rel === 'stylesheet')) W.HookHalt('part');
+    if (t === W && e.error && e.error.name === 'SyntaxError' && String(e.filename).indexOf(location.origin) === 0) W.HookHalt('part', e.message);
+  }, true);
 })();

@@ -25,7 +25,7 @@ async function go(url, range, signal) {
 const MB = 2 ** 20, SHELVES = 5, FULL = (matchMedia('(pointer:coarse)').matches ? 120 : 300) * MB / SHELVES, BIG = 40 * MB, NAME = /^hook-echo-net-(\d+)$/;
 let shelves = null, line = Promise.resolve(), count = { n: 0, b: 0 };      // the newest shelf first, who waits to put something in, and how full the newest one is
 const label = n => 'hook-echo-net-' + n, shelf = async n => { const c = await caches.open(label(n)); return { n, c, has: new Set((await c.keys()).map(q => q.url.slice(q.url.indexOf('/net/?')))) }; };
-const open = async () => { try { const N = (await caches.keys()).map(k => NAME.exec(k)).filter(Boolean).map(m => +m[1]).sort((a, b) => b - a); return await Promise.all((N.length ? N.slice(0, SHELVES) : [1]).map(shelf)); } catch { return []; } };      // a browser that keeps nothing: then everything is fetched each time
+const open = async () => { try { const N = (await caches.keys()).map(k => NAME.exec(k)).filter(Boolean).map(m => +m[1]).sort((a, b) => b - a); for (const n of N.slice(SHELVES)) caches.delete(label(n)).catch(() => {}); return await Promise.all((N.length ? N.slice(0, SHELVES) : [1]).map(shelf)); } catch { return []; } };      // a browser that keeps nothing: then everything is fetched each time
 async function kept(key, secs) {
   for (const s of await (shelves = shelves || open())) if (s.has.has(key)) { let r = null; try { r = await s.c.match(key); } catch { /* the browser threw it out */ } if (!r) { s.has.delete(key); continue; } const age = Date.now() - r.headers.get('he-at'); return age > -6e4 && age < secs * 1000 ? r : null; }
   return null;
@@ -51,6 +51,7 @@ function census(url, signal) {
     const f = document.createElement('iframe'), end = () => { clearTimeout(t); removeEventListener('message', hear); if (signal) signal.removeEventListener('abort', stop); f.remove(); }, stop = () => { end(); no(new DOMException('Stopped', 'AbortError')); };
     const hear = e => { if (e.source !== f.contentWindow) return; end(); if (e.data && e.data.got) ok(new Response(JSON.stringify(e.data.got))); else no(new TypeError('The Census Bureau did not answer')); }, t = setTimeout(() => { end(); no(new TypeError('The Census Bureau did not answer')); }, 25000);
     if (signal) { if (signal.aborted) return stop(); signal.addEventListener('abort', stop); } addEventListener('message', hear);
-    f.setAttribute('sandbox', 'allow-scripts'); f.hidden = true; f.title = 'Address search'; f.src = 'census.html?' + new URLSearchParams({ u: url }); document.body.append(f);
+    f.setAttribute('sandbox', 'allow-scripts'); f.hidden = true; f.title = 'Address search'; f.src = 'census.html#' + new URLSearchParams({ u: url });      // behind the #, so that the server of this page does not hear of the address
+    document.body.append(f);
   });
 }

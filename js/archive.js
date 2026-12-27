@@ -1,5 +1,5 @@
 // The archive of tornado paths: NOAA's official list since 1950, what was surveyed and reported since then, and the possible paths of every storm that had a tornado warning. To search, to look at on the map, and to replay on radar.
-import { $, net, store, settings, clock, esc, clamp, toast, web, desk } from './util.js';
+import { $, net, file, store, settings, clock, esc, clamp, toast, web, desk } from './util.js';
 import { inverse, compass, MI } from './geo.js';
 import * as ov from './overlays.js';
 import * as P from './pathlogic.js';
@@ -21,7 +21,7 @@ export class Archive {
   /* ---------- the list itself ---------- */
   // It is read when it is first asked for, and made anew when surveys or reports have come in since.
   async load() {
-    if (!this.base) this.base = await (this.wait = this.wait || fetch('tornadoes.dat').then(r => { if (!r.ok) throw new Error('no list'); return r.arrayBuffer(); }).then(A.unpack).catch(e => { this.wait = null; throw e; })); await ctx.paths.sow().catch(() => {}); const p = ctx.paths; if (this.A && this.n === p.rev) return this.A; this.n = p.rev;
+    if (!this.base) this.base = await (this.wait = this.wait || file('tornadoes.dat', 'arrayBuffer').then(A.unpack).catch(e => { this.wait = null; throw e; })); await ctx.paths.sow().catch(() => {}); const p = ctx.paths; if (this.A && this.n === p.rev) return this.A; this.n = p.rev;
     const S = p.surveyed().filter(s => s.t >= A.SINCE), seen = new Set(), on = this.on && this.on.I.map(i => this.keyAt(i)), R = [...p.all().flatMap(q => q.r), ...p.loose, ...(p.seed ? p.seed.R : [])].filter(r => r.t >= A.SINCE && !seen.has(r.t + r.at + r.who) && seen.add(r.t + r.at + r.who)).sort((a, b) => a.t - b.t); const L = A.loners(P.bunches(R), S); for (const s of L) s.key = `R${Math.round(s.t / MIN)}.${Math.round(s.lat * 1e3)}`;
     this.A = A.extend(this.base, [...S, ...L]); this.R = this.now = null; if (on) this.on.I = on.map(k => this.where(k)).filter(i => i >= 0); return this.A;      // what is on the map keeps its names, but not its places in the list
   }

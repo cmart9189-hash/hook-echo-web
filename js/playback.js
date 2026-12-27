@@ -1,5 +1,5 @@
 // Playback: how many scans the loop has, how fast it runs and how long it rests at the end. The number next to the play button opens this.
-import { $, $$, clock, settings, saveSettings, clamp, toast, radio, GB } from './util.js';
+import { $, $$, clock, settings, saveSettings, clamp, toast, radio, GB, web, store } from './util.js';
 import { S, ctx, sheet, frames, item, paint } from './app.js';
 
 const P = settings.play, MIN = 6e4, SPEED = ['Slow', 'Normal', 'Fast', 'Fastest'], REST = [0, 1, 2, 4];
@@ -36,6 +36,7 @@ export class Playback {
   }
   async ended() {
     if (!await long() || locks && (await locks.query()).held.some(l => l.name === LOCK)) return; if (!this.up) long(false);
+    if (web) { const was = store.get('ended', 0); store.set('ended', Date.now()); if (Date.now() - was > 9e5) return; }      // a browser is also ended with the computer. Only the second time within a quarter of an hour it is the loop
     settings.frames = Math.min(settings.frames, 8); P.before = P.after = null; if (ctx.split) ctx.split.set(1); else settings.split.n = 1; saveSettings(); if (this.E.frames.length) this.E.resize(!this.E.metered); paint(); setTimeout(() => toast('The app ended while a long loop was open. Loops have their usual length again', 7000), 2500);
   }
 

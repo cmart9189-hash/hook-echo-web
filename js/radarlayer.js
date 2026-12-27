@@ -176,7 +176,7 @@ export class RadarLayer {
   }
 }
 
-// The value under a point: { v, raw, r (slant m), az }, for what falls also the marks of echo.js: 256 hail, 512 no precipitation.
+// The value under a point: { v, raw, r (slant m), az }, for what falls also the marks of echo.js: 256 hail, 512 no precipitation, 1024 or debris.
 export function sample(s, product, d, az, storm) {
   const q = s.d, r = KA * Math.sin(d / KA) / Math.cos(s.elev * RAD + d / KA), g = Math.round((r - q.r0) / q.dr), row = Math.floor(az / 360 * s.n) % s.n;
   let raw = g >= 0 && g < q.ng ? q.data[row * q.ng + g] : 0; const mark = product === 'TYPE' ? raw & ~255 : 0; raw -= mark;

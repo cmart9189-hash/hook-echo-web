@@ -1,6 +1,6 @@
 // The satellite pictures. NOAA's nowCOAST has both American weather satellites every five minutes, only minutes old, in plain grey,
 // so they are coloured here. NASA's GIBS has finished colour pictures, about an hour behind.
-import { net, ask, isoUTC, store } from './util.js';
+import { net, isoUTC, store } from './util.js';
 import { ctx } from './app.js';
 import { images } from './playback.js';
 
@@ -69,8 +69,8 @@ async function daylight(d, w, h, url) {
   const tone = new Float32Array(256), C = new Float32Array(w); for (let k = 0; k < 256; k++) tone[k] = 245 * (k / 255) ** .825; for (let i = 0; i < w; i++) C[i] = Math.cos((x0 + (i + .5) / w * (x1 - x0)) / E - noon);
   const row = j => { const la = Math.atan(Math.sinh((y1 - (j + .5) / h * (y1 - y0)) / E)); return [Math.sin(la) * Math.sin(dec), Math.cos(la) * Math.cos(dec)]; };
   let N = null; if ([0, h - 1].some(j => { const [a, b] = row(j); return Math.min(a + b * C[0], a + b * C[w - 1]) < .07; })) {
-    const r = await ask('https://' + url.replace('goes_visible', 'goes_longwave').replace('image/jpeg&transparent=false', 'image/png&transparent=true').replace(/(width|height)=\d+/g, '$1=256'), { cache: 7200 });
-    if (!r.ok) throw new Error('HTTP ' + r.status); { const L = lut('night'); N = new Uint32Array((await pixels(await r.arrayBuffer(), w, h)).data.buffer); for (let k = 0; k < N.length; k++) N[k] = N[k] >>> 24 ? L[N[k] & 255] : 0; }
+    const night = await net('https://' + url.replace('goes_visible', 'goes_longwave').replace('image/jpeg&transparent=false', 'image/png&transparent=true').replace(/(width|height)=\d+/g, '$1=256'), { as: 'buffer', cache: 7200, timeout: 30000 });
+    { const L = lut('night'); N = new Uint32Array((await pixels(night, w, h)).data.buffer); for (let k = 0; k < N.length; k++) N[k] = N[k] >>> 24 ? L[N[k] & 255] : 0; }
   }
   for (let j = 0, k = 0, p = 0; j < h; j++) {
     const [a, b] = row(j);

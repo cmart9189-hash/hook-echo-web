@@ -15,17 +15,20 @@ for (const [act, n] of [['layers', 'Layers'], ['split', 'Split'], ['wind', 'Wind
 // ---- how much of the map is covered ----
 const opened = () => $('#sheet').classList.contains('on') || !!B.dataset.beside, deck = () => parseFloat(document.documentElement.style.getPropertyValue('--deck')) || 0;
 const cover = () => !wide.matches || A && A.S.drive ? { left: 0, top: 0, right: 0, bottom: 0 } : { left: RAIL + (opened() ? $('#sheet').offsetWidth : 0), top: 0, right: 0, bottom: deck() };
-let pad = { left: 0, top: 0, right: 0, bottom: 0 }, press = null, trip = null, fresh = true;      // press: the last click on the map. trip: the last flight of the map that somebody asked for
+const NONE = { left: 0, top: 0, right: 0, bottom: 0 }; let pad = NONE, press = null, trip = null, fresh = true, laid = wide.matches;      // press: the last click on the map. trip: the last flight of the map that somebody asked for. laid: the layout that this was made for
 // The panel came or went, or the bar below has another height. What is on the map stays where it is, only its middle is another place now. A flight under way goes on, to the new middle.
 export function room() {
-  if (!A) return; const p = cover(), open = p.left > RAIL, came = open && !B.classList.contains('panel'); B.classList.toggle('panel', open); if (A.split.on) return A.split.fit(); if (p.left === pad.left && p.bottom === pad.bottom) return;
+  if (!A || laid !== wide.matches) return; const p = cover(), open = p.left > RAIL, came = open && !B.classList.contains('panel'); B.classList.toggle('panel', open); if (A.split.on) { pad = NONE; return A.split.fit(); } if (p.left === pad.left && p.bottom === pad.bottom) return;
   const m = A.map, fly = m.isMoving() && trip; if (fresh) { fresh = false; pad = p; m.jumpTo({ center: m.getCenter(), padding: p }); return; }      // at the start the middle that was asked for is meant to be in the middle of what is in sight
   if (m.isMoving() && !fly) { m.once('moveend', () => room()); return; }      // somebody is dragging it right now
-  pad = p; const c = m.unproject([(p.left + innerWidth) / 2, (innerHeight - p.bottom) / 2]); trip = null; m.jumpTo({ center: c, padding: p }); if (fly) { fly(); return; }
+  pad = p; const { width: W, height: H } = m.transform, c = m.unproject([(p.left + W) / 2, (H - p.bottom) / 2]); trip = null; m.jumpTo({ center: c, padding: p }); if (fly) { fly(); return; }
   if (came && press && performance.now() - press.t < 1500) { const q = m.project(press.at), need = p.left + 90 - q.x; if (need > 0 && q.x > -50) m.panBy([-need, 0], { duration: 260 }); }      // what was clicked is not to end up below the panel
 }
+// The middle of the map as it is without the panel. This one is kept for the next visit and stands in a link: the panel opens again after the start, and the map would go half a panel further to the side every time.
+const mid = () => { const { width: W, height: H } = A.map.transform, p = A.split.on ? NONE : pad; return [(Math.min(p.left, RAIL) + W) / 2, (H - p.bottom) / 2]; };
+export const middle = () => !A ? null : pad.left > RAIL && !A.split.on ? A.map.unproject(mid()) : A.map.getCenter();
 // After the split screen, where no map lies under anything: the one map fills the window again
-export const center = () => { at = null; fresh = true; pad = { left: 0, top: 0, right: 0, bottom: 0 }; room(); };
+export const center = () => { at = null; fresh = true; pad = NONE; room(); };
 // The part of the map in sight, in pixels of the window
 export const area = () => { const p = cover(); return { left: p.left, top: p.top, right: innerWidth - p.right, bottom: innerHeight - p.bottom }; };
 export const box = g => { const a = area(); return [a.left + g, a.top + g, a.right - g, a.bottom - g]; };
@@ -41,18 +44,23 @@ export const whole = () => {
 
 // ---- the pages beside the map ----
 const PANE = /^(alerts|forecast)$/;
-const mark = () => { for (const b of $$('#tabs button')) if (PANE.test(b.dataset.tab) && wide.matches) b.setAttribute('aria-expanded', B.dataset.beside === b.dataset.tab); else b.removeAttribute('aria-expanded'); };
+const mark = () => { $('#sheet').setAttribute('aria-modal', !wide.matches); for (const b of $$('#tabs button')) if (PANE.test(b.dataset.tab) && wide.matches) b.setAttribute('aria-expanded', B.dataset.beside === b.dataset.tab); else b.removeAttribute('aria-expanded'); };
 const put = name => { if (name) B.dataset.beside = name; else B.removeAttribute('data-beside'); mark(); };
 export function side(name) {
-  if (!A || !PANE.test(name)) return false; A.closeSheet(); put(name); (name === 'alerts' ? A.ctx.alerts : A.ctx.forecast).page(); $('#page-' + name).scrollTop = 0; room(); return true;
+  if (!A || !PANE.test(name)) return false; A.closeSheet(); put(name); (name === 'alerts' ? A.ctx.alerts : A.ctx.forecast).page(); $('#page-' + name).scrollTop = 0; room(); into($('#page-' + name)); window.HookWeb.painted(); return true;
 }
 export const toggle = name => B.dataset.beside === name && !$('#sheet').classList.contains('on') && close();
-export function close() { if (!B.dataset.beside) return false; put(''); room(); return true; }
+export function close() { const n = B.dataset.beside; if (!n) return false; put(''); room(); out($('#page-' + n)); window.HookWeb.painted(); return true; }
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b && wide.matches && B.dataset.beside === b.dataset.tab && !$('#sheet').classList.contains('on')) { e.stopPropagation(); close(); } }, true);      // once more on the same one closes it
-// The window got smaller or larger than what this layout takes
+// Whoever opens a panel with a key is in it with the next Tab, and back at the same button when it closes. With the mouse the focus stays where it is, and nothing keeps it that is out of sight.
+let typed = false; const before = new Map(); for (const [k, v] of [['keydown', true], ['pointerdown', false]]) addEventListener(k, () => { typed = v; }, true); for (const s of ['#sheet-b', '#page-alerts', '#page-forecast']) $(s).tabIndex = -1;
+export const into = e => { const a = document.activeElement; if (!typed || e.contains(a)) return; if (a !== B) before.set(e, a); (e.id === 'sheet' ? $('#sheet-b') : e).focus({ preventScroll: true }); };
+export const out = e => { const a = document.activeElement, to = before.get(e); before.delete(e); if (a !== B && !e.contains(a)) return; a.blur(); if (typed && to && to.isConnected && to.getClientRects().length) to.focus({ preventScroll: true }); };
+// The window got smaller or larger than what this layout takes. The same place stays in the middle.
 function turn() {
-  const { S } = A, page = wide.matches ? S.tab : B.dataset.beside; if (PANE.test(page || '')) { if (wide.matches) { A.tab(S.last || 'radar'); side(page); } else { put(''); A.tab(page); } }
-  const s = $('#sheet'); if (s.classList.contains('on')) { const over = !s.classList.contains('peek') && !wide.matches; A.flow.p.hold(over); $('#scrim').classList.toggle('on', over); } mark(); A.deckHeight(); room(); A.chips(); A.paint();
+  const { S, map: m } = A, c = middle(), still = !m.isMoving(); laid = wide.matches; const page = wide.matches ? S.tab : B.dataset.beside; if (PANE.test(page || '')) { if (wide.matches) { A.tab(S.last || 'radar'); side(page); } else { put(''); A.tab(page); } }
+  const s = $('#sheet'); if (s.classList.contains('on')) { const over = !s.classList.contains('peek') && !wide.matches; A.flow.hold(over); $('#scrim').classList.toggle('on', over); } mark(); A.deckHeight(); room(); A.chips(); A.paint();
+  m.resize(); if (still && !m.isMoving()) { const q = m.project(c), [x, y] = mid(); if (Math.hypot(q.x - x, q.y - y) > 1) m.panBy([q.x - x, q.y - y], { animate: false }); }
 }
 
 // ---- the mouse ----
@@ -76,7 +84,7 @@ export function begin(api) {
   m.on('moveend', () => { if (!m.isMoving()) trip = null; later(); }); m.on('movestart', later); for (const k of ['mousedown', 'touchstart']) m.on(k, e => { press = { t: performance.now(), at: e.lngLat }; });
   m.on('mousemove', e => { at = e.point; later(); }); m.getCanvasContainer().addEventListener('mouseleave', () => { at = null; $('#tip').hidden = true; if (A.split.on) A.split.mark(null); if (!A.S.inspect) $('#bar-mark').hidden = true; });
   wide.addEventListener('change', turn); const R = new ResizeObserver(() => { if (wide.matches) A.deckHeight(); }); R.observe($('#deck')); R.observe($('#odeck')); new ResizeObserver(() => A.paint()).observe($('#bar'));
-  document.addEventListener('click', e => { const b = e.target.closest('button'), k = b && b.dataset.act; if (k === 'zoom-in') m.zoomIn(); if (k === 'zoom-out') m.zoomOut(); if (k === 'side-close') close(); if (e.detail && b && wide.matches) b.blur(); });      // after a click with the mouse the space bar is for the loop again, not for that button
+  document.addEventListener('click', e => { const b = e.target.closest('button'), k = b && b.dataset.act; if (k === 'zoom-in') m.zoomIn(); if (k === 'zoom-out') m.zoomOut(); if (k === 'side-close') close(); if (e.detail && b && (wide.matches || mouse.matches)) b.blur(); });      // after a click with the mouse the space bar is for the loop again, not for that button
   turn();
 }
 let deep = 0;                                                     // one flight is often made of others: fitBounds asks for a flyTo

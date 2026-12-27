@@ -1,5 +1,5 @@
 // Gets radar volumes, live and archived, and turns them into a list of frames.
-import { net, settings, sleep, store, stamp, asleep } from './util.js';
+import { net, file, settings, sleep, store, stamp, asleep } from './util.js';
 import { zoneOf, since } from './ptype.js';
 import { product as prod, PRODUCTS } from './palettes.js';
 import * as wind from './wind.js';
@@ -13,16 +13,17 @@ const WIND = /^(VEL|ROT)$/;
 class Pool {
   constructor() { this.ws = []; this.wait = new Map(); this.id = 0; this.next = 0; }
   async start() {
-    const [wasm, ...code] = await Promise.all(['radar.wasm', 'js/level2.js', 'js/windfit.js', 'js/tornado.js', 'js/tornado-net.js', 'js/echo.js', 'js/radar-worker.js'].map((u, i) => fetch(u).then(r => i ? r.text() : r.arrayBuffer())));
+    const [wasm, ...code] = await Promise.all(['radar.wasm', 'js/level2.js', 'js/windfit.js', 'js/tornado.js', 'js/tornado-net.js', 'js/echo.js', 'js/radar-worker.js'].map((u, i) => file(u, i ? 'text' : 'arrayBuffer')));
     const url = URL.createObjectURL(new Blob([code.join('\n')], { type: 'text/javascript' })), n = Math.min(3, Math.max(1, (navigator.hardwareConcurrency || 4) - 2));
     for (let i = 0; i < n; i++) {
       const w = new Worker(url); this.ws.push(w);
       w.onmessage = e => { const p = this.wait.get(e.data.id); this.wait.delete(e.data.id); if (p) e.data.err ? p[1](new Error(e.data.err)) : p[0](e.data.r); };
+      w.onerror = e => { for (const [id, p] of this.wait) if (p[2] === i) { this.wait.delete(id); p[1](new Error(e.message || 'The worker stopped')); } };
     }
     await Promise.all(this.ws.map((_, i) => this.call(i, 'init', { wasm })));
   }
   pick() { return this.next = (this.next + 1) % this.ws.length; }
-  call(i, op, args, tr) { return new Promise((ok, no) => { const id = ++this.id; this.wait.set(id, [ok, no]); this.ws[i].postMessage({ id, op, ...args }, tr || []); }); }
+  call(i, op, args, tr) { return new Promise((ok, no) => { const id = ++this.id; this.wait.set(id, [ok, no, i]); this.ws[i].postMessage({ id, op, ...args }, tr || []); }); }
 }
 
 const parseList = x => [...x.matchAll(/<Contents>[\s\S]*?<\/Contents>/g)].map(m => ({ key: /<Key>([^<]+)/.exec(m[0])[1], size: +(/<Size>(\d+)/.exec(m[0]) || [0, 0])[1] }));
@@ -32,7 +33,7 @@ const pad = (n, w = 2) => String(n).padStart(w, '0');
 const keyTime = k => { const m = /(\d{4})(\d\d)(\d\d)[_-](\d\d)(\d\d)(\d\d)/.exec(k); return m ? Date.UTC(m[1], m[2] - 1, m[3], m[4], m[5], m[6]) : 0; };
 
 let own = null;                                                   // scans the archive has lost. They come with the app, rebuilt from coarser Level III data by tools/level3.py
-const mine = async () => own = own || await fetch('past/list.json').then(r => r.json()).catch(() => []);
+const mine = async () => own = own || await file('past/list.json').catch(() => []);
 
 // Which radars the archive has any scans of on the day (UTC) of t.
 export async function sitesOn(t) { const d = stamp(t), x = await s3(ARCH, { prefix: `${d.slice(0, 4)}/${d.slice(4, 6)}/${d.slice(6, 8)}/`, delimiter: '/' }); return new Set([...x.matchAll(/<Prefix>[\d/]+\/([A-Z]{4})\/<\/Prefix>/g)].map(m => m[1])); }
@@ -162,12 +163,14 @@ export class Engine extends EventTarget {
   fit(m, e) { return [this.site, this.archive, m, e == null || this.elev === null ? 'low' : Math.round(e * 2)].join(); }
   learn(v, m, e, far) { if (far && v.size && !v.own) this.fits.set(this.fit(m, e), { b: far, f: far / v.size }); }
   reach(v, m, e) {
-    const got = v.got || 0, W = settings.wind, both = m && !WIND.test(m) && (W.radar && W.from !== 'model' || settings.layers.tornado && !this.lean || this.others.some(x => /^(VEL|ROT|SW)$/.test(x))), f = m && this.fits.get(this.fit(both ? 'VEL' : m, e));      // the wind over the map comes from the velocity, a little further on, and the tornado finder needs it too, like the other maps of a split screen
+    // The wind over the map comes from the velocity, a little further on in the file than the echoes. The other maps of a split screen may need it too, and the tornado finder that of the lowest tilt.
+    const got = v.got || 0, W = settings.wind, echo = !!m && !WIND.test(m), air = echo && (W.radar && W.from !== 'model' || this.others.some(x => /^(VEL|ROT|SW)$/.test(x))), find = echo && settings.layers.tornado && !this.lean, both = air || find;
+    const L = (m ? [this.fit(air ? 'VEL' : m, e), ...(find ? [this.fit('VEL', null)] : [])] : []).map(k => this.fits.get(k)), f = L.length && L.every(Boolean) ? { b: Math.max(...L.map(x => x.b)), f: Math.max(...L.map(x => x.f)) } : null;
     const far = f ? Math.floor(Math.max(f.b, f.f * v.size) * 1.03 + 6e4) : 0;      // a whole number: asked for a part that ends before it begins, the archive sends the whole file
     return far > got + 5e4 ? far : got + Math.max(f ? 4e5 : 9e5, v.size * (f ? .06 : m && !both && !WIND.test(m) ? .13 : .18));
   }
   async part(v, m, e) {
-    if (v.own) { const b = new Uint8Array(await (await fetch(v.key)).arrayBuffer()); v.got = v.size = b.length; await this.pool.call(v.w, 'add', { vol: v.id, bytes: b }, [b.buffer]); return; }
+    if (v.own) { const b = new Uint8Array(await file(v.key, 'arrayBuffer')); v.got = v.size = b.length; await this.pool.call(v.w, 'add', { vol: v.id, bytes: b }, [b.buffer]); return; }
     const n = Math.min(v.size, this.reach(v, m, e)) | 0;
     let b = await net(ARCH + v.key.split('/').map(encodeURIComponent).join('/'), { as: 'buffer', range: [v.got || 0, n - 1], timeout: 60000, cache: 86400, signal: v.stop || this.ctl.signal });
     if (v.got && b.length === v.size) b = b.subarray(v.got);      // the whole file instead of the rest of it
@@ -194,7 +197,7 @@ export class Engine extends EventTarget {
     if (WIND.test(m) && this.windP) await this.windP;             // a moment at most, right after opening
     for (;;) {
       const all = v.got >= v.size;
-      if (v.got || v.liveVol) { const r = await this.pool.call(v.w, 'get', { vol: v.id, m, elev, opts: { unfold: settings.unfold, floor: settings.floor, wind: this.wind, loose: v.own, ...opts } }); this.learn(v, m, elev, r.far); if (!r.need || v.liveVol || all) return r.need ? null : r; }
+      if (v.got || v.liveVol) { const r = await this.pool.call(v.w, 'get', { vol: v.id, m, elev, opts: { unfold: settings.unfold, floor: settings.floor, wind: this.wind, loose: v.own, all: v.liveVol ? !!v.ended : all, ...opts } }); this.learn(v, m, elev, r.far); if (!r.need || r.none || v.liveVol || all) return r.need ? null : r; }
       if (onPart) onPart(v.got ? v.got / v.size : 0);
       await this.more(v, m, elev);
     }
@@ -283,28 +286,32 @@ export class Engine extends EventTarget {
   setProduct(id) { if (id === this.product) return; const m = this.m; this.product = id; store.set('product', id); if (this.m !== m) this.retune(); else this.emit('frame'); }
   setTilt(e) { this.elev = e; this.retune(); }
 
-  // Product, tilt or a setting changed: redo the frame on screen first, then the rest.
-  async retune() {
-    const gen = this.gen, tune = this.tune = (this.tune || 0) + 1, m = this.m, e = this.elev, same = () => gen === this.gen && tune === this.tune;
+  // Product, tilt or a setting changed: redo the frame on screen first, then the rest. A frame whose new picture does not come because the line drops goes on showing the old one (stale).
+  // L: only these frames, for another try.
+  async retune(L = null) {
+    const gen = this.gen, tune = this.tune = (this.tune || 0) + 1, m = this.m, e = this.elev, same = this.tuning = () => gen === this.gen && tune === this.tune;
     // The scan in progress may not have reached this tilt yet, so its frames go and come back as it does.
-    const now = this.live && !this.live.ended ? this.live : null;
+    const now = !L && this.live && !this.live.ended ? this.live : null;
     if (now && this.frames.some(f => f.vol !== now)) {
       const cur = this.frame; for (const f of this.frames.filter(f => f.vol === now)) { this.loose(f); this.frames.splice(this.frames.indexOf(f), 1); }
       this.i = this.frames.includes(cur) ? this.frames.indexOf(cur) : this.frames.length - 1;
     }
-    const list = [this.frame, ...this.frames.filter(f => f !== this.frame).reverse()].filter(Boolean);
-    if (list.length) this.status('Loading ' + prod(this.product).name.toLowerCase(), .2);
+    const list = L || [this.frame, ...this.frames.filter(f => f !== this.frame).reverse()].filter(Boolean), what = prod(this.product).name.toLowerCase();
+    if (list.length && !L) this.status('Loading ' + prod(this.product).name.toLowerCase(), .2);
     const one = async f => {
-      const X = this.extras(f), r = await this.sweep(f.vol, m, e, f.vol.liveVol ? { pick: 'near', at: f.t } : {}).catch(() => null); if (this.wanted.includes(f.m)) await X;      // another map still draws what this one has shown so far
-      if (!same()) return;
+      const X = this.extras(f); let r = null, lost = false; try { r = await this.sweep(f.vol, m, e, f.vol.liveVol ? { pick: 'near', at: f.t } : {}); } catch { lost = true; } if (this.wanted.includes(f.m)) await X;      // another map still draws what this one has shown so far
+      if (!same() || !this.frames.includes(f)) return;
+      if (lost) { f.stale = true; if (f === this.frame) { this.status(`Could not load ${what}. Trying again soon`, null); this.emit('frame'); } return; }
       this.emit('free', f.sweep); f.sweep = r ? this.dress(r) : null; f.m = m; f.e = e; f.stale = false; f.partial = r ? !r.done : false; this.trim(f);
-      if (f === this.frame) { this.status(r ? '' : f.vol.liveVol && !f.vol.ended ? 'Not in this scan yet' : `This scan has no ${prod(this.product).name.toLowerCase()}`, null); this.emit('frame'); }
+      if (f === this.frame) { this.status(r ? '' : f.vol.liveVol && !f.vol.ended ? 'Not in this scan yet' : `This scan has no ${what}`, null); this.emit('frame'); }
     };
     if (list.length) await one(list[0]);
     if (now && same()) { await this.takeLive(now, gen); await this.fresh(now); }
     const rest = list.slice(1); await Promise.all([0, 1].map(async () => { while (rest.length && same()) await one(rest.shift()); }));
-    if (same()) this.emit('frames');
+    if (this.tuning === same) this.tuning = null; if (!same()) return; const c = this.frame; if (L && c && c.sweep && !c.stale) this.status('', null); this.emit('frames');
   }
+  // Another try for what did not come. Not while the first one is still at it.
+  heal() { if (this.tuning && this.tuning() || navigator.onLine === false) return; const c = this.frame, L = this.frames.filter(f => f.stale && f !== c).reverse(); if (c && c.stale) L.unshift(c); if (L.length) this.retune(L); }
 
   // ---- the other maps of a split screen (split.js) ----
   // They show other measurements of the same scans. others: which ones. f.more: what a frame holds of them, { measurement: { s: the sweep, null if this scan has none, e: the tilt asked for } }.
@@ -397,7 +404,7 @@ export class Engine extends EventTarget {
   }
 
   async takeLive(v, gen) {
-    const m = this.m, e = this.elev, r = await this.pool.call(v.w, 'get', { vol: v.id, m, elev: e, opts: { pick: 'last', partial: true, unfold: settings.unfold, floor: settings.floor, wind: this.wind } });
+    const m = this.m, e = this.elev, r = await this.pool.call(v.w, 'get', { vol: v.id, m, elev: e, opts: { pick: 'last', partial: true, all: false, unfold: settings.unfold, floor: settings.floor, wind: this.wind } });
     if (gen !== this.gen || m !== this.m || e !== this.elev || !r || r.need || r.count < 30) return;
     const old = this.frames.find(f => f.vol === v && Math.abs(f.t - r.start) < 20000), low = old ? this.frames.indexOf(old) - 1 : this.frames.length - 1;
     if (old && old.count === r.count) return;

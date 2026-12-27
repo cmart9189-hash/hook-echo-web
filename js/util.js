@@ -17,9 +17,11 @@ export const radio = /[?&]car=/.test((window.location || {}).search), asleep = (
 // How much memory the device has, in GB. Browsers say so in steps: 2, 4, 8. Those of Apple and Firefox do not. An iPhone gives a page about as much as a small Android phone.
 export const GB = navigator.deviceMemory || (navigator.maxTouchPoints > 1 ? 4 : 8);
 
+const lent = {};                                                  // what the address of the browser version asks for at the start. It is meant for this window alone, so it does not go into the memory that all windows share
 export const store = {
-  get(k, d) { try { const v = localStorage.getItem('he.' + k); return v === null ? d : JSON.parse(v) ?? d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('he.' + k, JSON.stringify(v)); return true; } catch { return false; } },      // false: private mode, or full
+  get(k, d) { if (k in lent) return lent[k]; try { const v = localStorage.getItem('he.' + k); return v === null ? d : JSON.parse(v) ?? d; } catch { return d; } },
+  lend(k, v) { lent[k] = v; },
+  set(k, v) { delete lent[k]; try { localStorage.setItem('he.' + k, JSON.stringify(v)); return true; } catch { return false; } },      // false: private mode, or full
 };
 
 const saved = store.get('settings', {}), usual = {
@@ -36,7 +38,11 @@ const saved = store.get('settings', {}), usual = {
 };
 export const settings = { ...usual, ...saved, layers: { ...usual.layers, ...saved.layers }, play: { ...usual.play, ...saved.play }, split: { ...usual.split, ...saved.split }, wind: { ...usual.wind, ...saved.wind }, tornado: { ...usual.tornado, ...saved.tornado }, odds: { ...usual.odds, ...saved.odds }, paths: { ...usual.paths, ...saved.paths }, metars: { ...usual.metars, ...saved.metars } };
 if (!/^(tor|hail|wind)$/.test(settings.odds.by)) settings.odds.by = usual.odds.by;
-export const saveSettings = () => store.set('settings', settings);
+// The browser version may be open in two windows. Only what was changed in this one is written, over what the other one has written meanwhile. base: the settings as this window last read or wrote them.
+const plain = x => !!x && typeof x === 'object' && !Array.isArray(x), same = (a, b) => JSON.stringify(a) === JSON.stringify(b); let base = structuredClone(settings);
+export const blend = (mine, was, now) => { const out = { ...now }; for (const k in mine) if (plain(mine[k]) && plain(now[k])) out[k] = blend(mine[k], was[k] || {}, now[k]); else if (!(k in now) || !same(mine[k], was[k])) out[k] = mine[k]; return out; };
+export const saveSettings = () => { const all = blend(settings, base, store.get('settings', {})); base = structuredClone(settings); return store.set('settings', all); };
+export const settled = () => { base = structuredClone(settings); };      // what a link asks for is no choice of its own: it is not written with the next one
 
 // In the phone's app every request goes through /net/, which the Android side answers. That avoids cross-site
 // limits and lets one place handle caching and time-outs. In the browser version the page asks the services itself (web/js/reach.js).
@@ -49,7 +55,7 @@ export async function net(url, o = {}) {
   const watch = () => { const left = Math.max(from, P.t) + limit - performance.now(); if (left > 0) t = setTimeout(watch, left); else ctl.abort(); }; watch();
   if (o.signal) { if (o.signal.aborted) cut(); o.signal.addEventListener('abort', cut); }
   try {
-    const r = await ask(url, o, ctl.signal);
+    const r = await (o.by || ask)(url, o, ctl.signal);
     if (!r.ok) throw new Error('HTTP ' + r.status);
     if (r.body) {
       const L = [], d = r.body.getReader(); for (let x; !(x = await d.read()).done;) { const n = x.value.length; L.push(x.value); got += n; P.t = performance.now(); if (P.tick) P.tick(n); }
@@ -59,6 +65,9 @@ export async function net(url, o = {}) {
     return read(await r.text());
   } catch (e) { if (got && P.tick) P.tick(-got); throw e; } finally { clearTimeout(t); if (o.signal) o.signal.removeEventListener('abort', cut); }
 }
+
+// A file of the app itself. On the phone it is always there. In a browser the line may drop for a moment, or the server hand out an error instead.
+export async function file(name, as = 'json') { for (let n = 0; ; n++) try { const r = await fetch(name); if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`); return await r[as](); } catch (e) { if (!web || n > 2) throw e; await sleep(600 * 2 ** n); } }
 
 const T = (o, z) => new Intl.DateTimeFormat('en-US', z ? { ...o, timeZone: 'UTC', hour12: false } : o);
 const times = () => ({

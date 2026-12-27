@@ -47,7 +47,7 @@ body[data-tab=alerts] #shade,body[data-tab=forecast] #shade{z-index:11;height:va
 .archive #hud-main{background:var(--wheat);color:var(--onwheat)}.archive #h-name,.archive #hud-main .l2{color:#4b3b14}
 
 #side,#tilt,#step{position:fixed;right:10px;z-index:5;display:flex;flex-direction:column;background:#101819ed;border-radius:14px;box-shadow:0 2px 10px #0007;overflow:hidden}
-#side{top:calc(var(--top) + 10px)}#side button{width:48px;height:48px;display:grid;place-items:center}#side button+button{border-top:1px solid var(--line)}
+#side{top:calc(var(--top) + 10px);max-height:calc(var(--h,100vh) - var(--top) - var(--deck,190px) - 134px)}#side button{width:48px;height:48px;min-height:36px;display:grid;place-items:center}      /* 134: the box of the tilt below it, and what is free around both */#side button+button{border-top:1px solid var(--line)}
 #side button:active,#tilt button:active,#step button:active{background:var(--s3)}#side [aria-pressed=true]{color:var(--wheat)}
 #tilt{bottom:calc(var(--deck,190px) + 12px);width:48px;text-align:center}#tilt button{height:40px;display:grid;place-items:center}#tilt button:disabled{color:var(--s3)}
 #tilt output{font:600 17px/1 var(--c);padding:3px 0}
@@ -118,7 +118,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:400 15px/1.5 Barlow,sans-se
 /* wide windows, and phones held sideways: the panel stands beside the map */
 @media(min-width:760px),(min-width:560px) and (max-height:480px){#deck,#odeck{left:12px;right:auto;width:min(460px,56vw);bottom:calc(var(--tabs) + 12px);border-radius:18px}#sheet{left:12px;right:auto;width:min(460px,56vw);bottom:0}#tilt,#step{bottom:calc(var(--tabs) + 14px)}}
 @media(min-width:760px){.page{right:auto;width:480px;box-shadow:6px 0 24px #0008}}
-@media(min-width:560px) and (max-height:480px){#sheet,#sheet.peek{max-height:calc(var(--h,100vh) - var(--top) - 10px)}#hud{display:flex;flex-wrap:wrap;align-items:flex-start}#tilt{right:68px}}
+@media(min-width:560px) and (max-height:480px){#sheet,#sheet.peek{max-height:calc(var(--h,100vh) - var(--top) - 10px)}#hud{display:flex;flex-wrap:wrap;align-items:flex-start}#tilt{right:68px}#side{max-height:calc(var(--h,100vh) - var(--top) - var(--tabs) - var(--bot) - 18px)}body.split #b-wind{display:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 /* METARs: the button on the map, and the choice of what stands next to each airport */
@@ -132,7 +132,7 @@ body:not(.split) .pane,body.split :is(#legend,#cross),body:not([data-tab=radar][
 .pane-t{position:absolute;left:8px;bottom:8px;width:min(236px,calc(100% - 70px));padding:7px 11px 5px;border-radius:12px;background:#101819ed;box-shadow:0 2px 10px #0007;text-align:left;pointer-events:auto;cursor:pointer}.pane-t>span{display:flex;justify-content:space-between;gap:10px;font:600 18px/1.1 var(--c);white-space:nowrap}.pane-t output{overflow:hidden;text-overflow:ellipsis}.pane.on .pane-t b{color:var(--wheat)}
 .pane-t .pane-k{display:block;position:relative;height:30px;margin-top:6px}.pane-k canvas{display:block;width:100%;height:30px}.pane-k i{position:absolute;top:-3px;width:3px;height:16px;margin-left:-1.5px;background:#fff;border-radius:2px;box-shadow:0 0 0 1.5px #000a}.pane-t small{display:block;margin:1px 0 3px;font:500 14px/1.2 var(--c);color:var(--mute)}.pane-t small:empty{display:none}
 .pane-x{position:absolute;left:0;top:0;pointer-events:none}.pane-x::before,.pane-x::after{content:"";position:absolute;background:#fff;box-shadow:0 0 0 1px #000b}.pane-x::before{left:-1px;top:-11px;width:2px;height:22px}.pane-x::after{left:-11px;top:-1px;width:22px;height:2px;clip-path:polygon(-1px -1px,9px -1px,9px 3px,-1px 3px,-1px -1px,13px -1px,23px -1px,23px 3px,13px 3px,13px -1px)}
-body.split #deck{left:0;right:0;width:auto;bottom:calc(var(--tabs) + var(--bot));border-radius:0;padding-top:4px;box-shadow:none}body.split #side{max-height:calc(var(--h,100vh) - var(--deck,150px) - var(--top) - 18px)}body.split :is(#tilt,#step){bottom:calc(var(--deck,150px) + 12px)}body.split #credit{bottom:calc(var(--deck,150px) + 84px)}
+body.split #deck{left:0;right:0;width:auto;bottom:calc(var(--tabs) + var(--bot));border-radius:0;padding-top:4px;box-shadow:none}@media(min-width:560px) and (max-height:480px){body.split #side{max-height:calc(var(--h,100vh) - var(--deck,150px) - var(--top) - 18px)}}body.split :is(#tilt,#step){bottom:calc(var(--deck,150px) + 12px)}body.split #credit{bottom:calc(var(--deck,150px) + 84px)}
 @media(min-width:760px),(min-width:560px) and (max-height:480px){body.split #deck{display:flex;align-items:center;padding:2px 0}body.split #time{flex:1 1 40%;min-width:0;padding:0 0 0 10px}body.split #chips{flex:1 1 60%;min-width:0;padding:6px 14px 6px 18px}}
 @media(max-height:700px){#side button{height:44px}}
 /* on a phone the maps are small. What lies on the first one is kept short there, and what can also be found in Layers is left out */

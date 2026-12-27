@@ -1,6 +1,6 @@
 // The paths tornadoes may have taken: the way of every storm with a tornado warning, while it goes on and for 48 hours after, and where it is heading. What passed while the app was closed is made up for at the next start.
 // pathlogic.js does the thinking. archive.js shows what is older, and the official tornadoes.
-import { $, net, settings, saveSettings, store, clock, esc, clamp, radio, asleep, web, desk } from './util.js';
+import { $, net, file, settings, saveSettings, store, clock, esc, clamp, radio, asleep, web, desk } from './util.js';
 import { inverse, dest, compass, inPoly, MI, KT } from './geo.js';
 import * as ov from './overlays.js';
 import * as P from './pathlogic.js';
@@ -143,13 +143,13 @@ export class Paths {
     this.changed(); setTimeout(() => this.load(), 2600);
   }
   async cut(file, boxes) {                                          // in a worker of its own: a map has 98 million points
-    if (!this.worker) { const url = URL.createObjectURL(new Blob([await fetch('js/rot-worker.js').then(r => r.text())], { type: 'text/javascript' })); this.worker = new Worker(url); URL.revokeObjectURL(url); }
+    if (!this.worker) { const url = URL.createObjectURL(new Blob([await file('js/rot-worker.js', 'text')], { type: 'text/javascript' })); this.worker = new Worker(url); URL.revokeObjectURL(url); }
     const w = this.worker, id = this.nr = (this.nr || 0) + 1; return new Promise((ok, no) => { const t = setTimeout(() => done(no, new Error('too slow')), 9e4), done = (f, x) => { clearTimeout(t); w.onmessage = w.onerror = null; if (f === no) { w.terminate(); if (this.worker === w) this.worker = null; } f(x); }; w.onmessage = e => { if (e.data.id === id) e.data.err ? done(no, new Error(e.data.err)) : done(ok, e.data.r); }; w.onerror = e => done(no, new Error(e.message || 'the worker stopped')); w.postMessage({ id, file, boxes }, [file.buffer]); });
   }
 
   /* ---------- which ones there are ---------- */
   // What came with the app: this year up to the day it was made.
-  async sow() { if (this.seed) return this.seed; const j = await (this.sowing = this.sowing || fetch('recent.json').then(r => r.json())), p = {}; for (const [k, L] of Object.entries(j)) p[k] = L; this.seed = { P: new Map(p.paths.map(l => { const q = P.unpack(l); return [q.id, q]; })), S: p.surveys.map(P.unpackSurvey), R: p.reports.map(P.unpackReport) }; this.rev++; this.n++; this.fresh(); this.real_.clear(); this.own_.clear(); return this.seed; }
+  async sow() { if (this.seed) return this.seed; const j = await (this.sowing = this.sowing || file('recent.json').catch(e => { this.sowing = null; throw e; })), p = {}; for (const [k, L] of Object.entries(j)) p[k] = L; this.seed = { P: new Map(p.paths.map(l => { const q = P.unpack(l); return [q.id, q]; })), S: p.surveys.map(P.unpackSurvey), R: p.reports.map(P.unpackReport) }; this.rev++; this.n++; this.fresh(); this.real_.clear(); this.own_.clear(); return this.seed; }
   between(a, b) { const L = this.shelf.between(a, b); if (this.seed && a < UPTO) { const has = new Set(L.map(q => q.id)); for (const q of this.seed.P.values()) if (q.b >= a && q.a <= b && !has.has(q.id)) L.push(q); } return L; }
   all() { const L = []; for (const k of this.shelf.months()) L.push(...this.shelf.month(k).values()); const has = new Set(L.map(q => q.id)); if (this.seed) for (const q of this.seed.P.values()) if (!has.has(q.id)) L.push(q); return L; }
   surveyed() { if (!this.seed) return this.svy; if (this.both && this.both.n === this.svy) return this.both.L; const L = P.merge(this.svy, this.seed.S, true).map(P.keyed).sort((a, b) => a.t - b.t); this.both = { n: this.svy, L }; return L; }

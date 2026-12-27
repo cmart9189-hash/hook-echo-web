@@ -114,17 +114,21 @@ class Vol {
   list() { return [...this.cuts.values()].map(c => ({ num: c.num, elev: c.elev / c.count, t: c.t, done: c.done || c.count >= c.n - 2, count: c.count, n: c.n, has: c.has })).sort((a, b) => a.num - b.num); }
 
   // The cut that answers a request. elev null = lowest. pick: 'first' or 'last' when a tilt is scanned more than once.
-  choose(m, elev, pick, partial, at, loose) {
+  // all: the whole scan is there. As long as it is not, a tilt further off than its usual error only counts once the dish has gone on to higher ones: before that a nearer one may still come.
+  choose(m, elev, pick, partial, at, loose, all = true) {
     const key = m === 'REF' || m === 'TYPE' ? 'REF' : m === 'RHO' ? 'RHO' : m === 'ZDR' ? 'ZDR' : 'VEL';
     let c = this.list().filter(x => x.has.includes(key) && (x.done || partial));
     if (!c.length) return null;
     const want = elev ?? Math.min(...c.map(x => x.elev)), near = Math.min(...c.map(x => Math.abs(x.elev - want)));
-    if (near > (loose ? 1 : 0.35)) return null;                  // loose: a scan with only a few tilts, the nearest one will do
+    if (near > (loose ? 1 : 0.35) || near > .15 && !all && !this.list().some(x => x.count > 40 && x.elev > want + .15)) return null;                  // loose: a scan with only a few tilts, the nearest one will do
     c = c.filter(x => Math.abs(x.elev - want) <= near + 0.12);
     if (key === 'REF') { const s = c.filter(x => !x.has.includes('VEL')); if (s.length) c = s; }   // long-range cut
     if (pick === 'near') return c.reduce((a, b) => Math.abs(b.t - at) < Math.abs(a.t - at) ? b : a);   // same moment, other product
     return pick === 'last' ? c[c.length - 1] : c[0];
   }
+
+  // Radars measure correlation and ZDR since 2011 to 2013. A finished long-range cut without them says that the whole scan has none, and the rest of the file need not come.
+  lacks(m) { return (m === 'RHO' || m === 'ZDR') && this.list().some(x => x.done && x.has.includes('REF') && !x.has.includes('VEL') && !x.has.includes(m)); }
 
   build(nums, want) {
     const B = new L2.Builder(new Set(want), new Set(nums));
@@ -133,24 +137,24 @@ class Vol {
     return out.sweeps;
   }
 
-  get(m, elev, { pick = 'first', partial = false, unfold = true, at = 0, floor = -99, wind = null, loose = false } = {}) {
-    const find = () => this.choose(m, elev, pick, partial, at, loose);
+  get(m, elev, { pick = 'first', partial = false, unfold = true, at = 0, floor = -99, wind = null, loose = false, all = true } = {}) {
+    const find = () => this.choose(m, elev, pick, partial, at, loose, all);
     let c = find();
     if (!c || pick !== 'first') { this.scan(pick === 'first' ? find : null); c = find(); }
-    if (!c) return { need: true, elevs: this.elevs() };
+    if (!c) return { need: true, none: this.lacks(m), elevs: this.elevs(partial) };
     const nums = [c.num];
     if (m === 'ROT') { const r = this.list().filter(x => x.has.includes('REF') && Math.abs(x.elev - c.elev) < 0.25 && x.num <= c.num).pop(); if (r && r.num !== c.num) nums.push(r.num); }
     const sw = this.build(nums, NEED[m]), s = sw.find(x => x.num === c.num);
-    if (!s) return { need: true, elevs: this.elevs() };
+    if (!s) return { need: true, elevs: this.elevs(partial) };
     let d = m === 'TYPE' && s.m.REF ? ECHO.mark(s) : s.m[m];
     if (m === 'VEL' || m === 'ROT') {
-      if (!s.m.VEL) return { need: true, elevs: this.elevs() };
+      if (!s.m.VEL) return { need: true, elevs: this.elevs(partial) };
       const U = L2.unfold(s, unfold, wind);
       d = m === 'ROT' ? L2.rotation(s, U, L2.refFor(sw, s)) : U; delete d._;
     }
-    if (!d) return { need: true, elevs: this.elevs() };
+    if (!d) return { need: true, elevs: this.elevs(partial) };
     if ((m === 'RHO' || m === 'ZDR') && s.m.REF && floor > -30) hush(d, s.m.REF, s.n, floor);
-    return { num: s.num, elev: s.elev, start: s.start, end: s.end, n: s.n, nyq: s.nyq, done: c.done, count: s.count, seen: s.seen, d, info: { ...this.info }, elevs: this.elevs(), far: this.far(nums) };
+    return { num: s.num, elev: s.elev, start: s.start, end: s.end, n: s.n, nyq: s.nyq, done: c.done, count: s.count, seen: s.seen, d, info: { ...this.info }, elevs: this.elevs(partial), far: this.far(nums) };
   }
 
   // The lowest tilt with its wind, for the tornado finder. The echo and the correlation come from the long-range cut that goes with it.
@@ -163,9 +167,9 @@ class Vol {
     return s && s.m.VEL ? { sw, s, sure, far: this.far(nums), info: { ...this.info } } : null;
   }
 
-  elevs() {                                                       // distinct tilts seen so far
+  elevs(partial) {                                                // distinct tilts seen so far, those that choose() would take
     const out = [];
-    for (const c of this.list()) if (c.count > 40 && !out.some(e => Math.abs(e - c.elev) < 0.12)) out.push(c.elev);
+    for (const c of this.list()) if (c.count > 40 && (c.done || partial) && !out.some(e => Math.abs(e - c.elev) < 0.12)) out.push(c.elev);
     return out.sort((a, b) => a - b);
   }
 
