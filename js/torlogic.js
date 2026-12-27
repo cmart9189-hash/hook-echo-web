@@ -1,0 +1,68 @@
+// The thinking of the tornado finder that needs neither map nor radar: following a spot from scan to scan, how sure to be of it, and what to say about it.
+import { inverse, compass, MI, KT, FT, RAD } from './geo.js';
+
+export const MIN = 6e4;
+export const LEVELS = [{ n: '' }, { n: 'Rotation', c: '#ffc233' }, { n: 'Tornado likely', c: '#ff3b30' }, { n: 'Tornado likely, debris seen', c: '#ff2fd0' }];
+// From the score to a likelihood, from which likelihood on a spot is marked, and within how many metres of a surer one it is taken for the same storm's. Fitted on storms the network had not learned from (tools/tornado/).
+export const FIT = { alone: [-.73, .66], then: [-.85, .41, .19], link: -4, watch: .2, likely: .5, one: 8e3 };
+const sig = z => 1 / (1 + Math.exp(-z));
+
+// Debris is what the correlation coefficient shows when a tornado has picked something up: it drops right at the rotation, where the echo is still strong, and is high in the storm around it.
+export const debris = s => s.cc !== null && s.cc < .8 && s.dbz >= 35 && s.low >= .4 && s.around > .93;
+
+export const GAP = 12 * MIN; const REACH = 2500, FAST = 28;                      // metres, and metres a second: how far a spot may have moved since the scan before
+// looks: [{ t, spots: [{ lat, lon, z: the score, … }] }], oldest first. Each spot learns where it was one scan before (back: [look, spot]), since when it has been followed, in how many scans,
+// where it is going, how likely it is a tornado (q), and what to show it as (level).
+export function follow(looks) {
+  looks.forEach((L, i) => {
+    const P = looks[i - 1], dt = P ? (L.t - P.t) / 1e3 : 0, near = P && dt > 20 && dt * 1e3 <= GAP, R = REACH + FAST * dt, taken = new Set();
+    for (const s of L.spots) {                                     // the surest first: each spot of the scan before is the past of one spot only
+      let best = null; if (near) P.spots.forEach((p, k) => { if (taken.has(k) || p.z < FIT.link) return; const d = inverse(p.lat, p.lon, s.lat, s.lon).d, w = p.z - 2 * (d / R) ** 2; if (d < R && (!best || w > best.w)) best = { w, k, p }; });
+      s.back = s.side = null; s.since = L.t; s.n = 1; if (best) { taken.add(best.k); s.back = [i - 1, best.k]; s.since = best.p.since; s.n = best.p.n + 1; }
+      const [a, b, c] = best ? FIT.then : FIT.alone; s.q = sig(a + b * s.z + (best ? c * best.p.z : 0)); s.level = s.q >= FIT.likely ? debris(s) ? 3 : 2 : s.q >= FIT.watch ? 1 : 0;
+    }
+    const up = L.spots.filter(s => s.level).sort((a, b) => b.q - a.q), kept = []; for (const s of up) { const o = kept.find(o => inverse(o.lat, o.lon, s.lat, s.lon).d < FIT.one); if (o) { if (s.level === 3 && o.level < 3) { o.level = 3; o.side = s; } s.level = 0; } else kept.push(s); }      // one mark for each storm, and debris right beside it counts for it
+  }); return looks;
+}
+// Where a spot has been: [[look, spot], …], the newest first.
+export const track = (looks, L, s) => { const out = [[L, s]]; while (s.back) { L = looks[s.back[0]]; s = L.spots[s.back[1]]; out.push([L, s]); } return out; };
+// How it moves, from up to 20 minutes of its track: { to: degrees, ms }, or null when that is too little to tell.
+export function moving(T) {
+  const [L, s] = T[0], old = T.filter(([K]) => L.t - K.t <= 20 * MIN).pop(), dt = (L.t - old[0].t) / 1e3; if (dt < 200) return null; const { d, az } = inverse(old[1].lat, old[1].lon, s.lat, s.lon); return { to: az, ms: d / dt };
+}
+
+// How strong it would be if it is a tornado. The trees give every spot a score for that (might). What counts is the mean of the two strongest scans of the last half hour, and it says two things:
+// The wind: the highest one near the ground, as a radar truck next to the tornado would measure it, a short gust. The curve goes by 45 tornadoes that were measured like that and could be scored here, and by 77 more with their ratings (tools/tornado/wind.py). The natural logarithm of the miles per hour is wind[0] + wind[1] x + wind[2] x². spread: how far off it is, in the same measure. from: where the winds of EF0, 1, 2, 3, 4 and 5 begin.
+// The rating: what a survey of the damage would say (mid). It mostly comes out lower than the wind, above all in open country, where there is little to be damaged. Four curves (slope, at) make the odds of each rating, and mid is the one in the middle of them. In tests the real one was that one or the next, up or down, 94 times out of 100.
+export const EF = { slope: 2.036, at: [1.421, 3.612, 5.356, 7.506], over: 30 * MIN, wind: [4.52, .212, .0166], spread: .28, from: [65, 86, 111, 136, 166, 201], mph: ['65 to 85', '86 to 110', '111 to 135', '136 to 165', '166 to 200', 'over 200'] };
+const below = z => { const t = 1 / (1 + .2316419 * Math.abs(z)), p = Math.exp(-z * z / 2) * .3989423 * t * (.3193815 + t * (-.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return z > 0 ? 1 - p : p; };      // how much of a bell curve lies below z
+const five = v => Math.round(v / 5) * 5;
+export const classOf = v => Math.max(0, EF.from.filter(a => v >= a).length - 1);
+// x: the score. What comes out: { v: the wind in mph, lo, hi: 2 out of 3 lie between them, c: the EF class of v, p: the odds of the winds of EF0 to EF5, mid: the rating a survey would give }
+export function grade(x) {
+  const [a, b, c] = EF.wind, m = a + b * x + c * x * x, up = EF.from.slice(1).map(v => 1 - below((Math.log(v) - m) / EF.spread)), v = five(Math.exp(m)), s = .967 * EF.spread;
+  return { v, lo: five(Math.exp(m - s)), hi: five(Math.exp(m + s)), c: classOf(v), p: [1, ...up].map((p, i) => p - (up[i] || 0)), mid: EF.at.filter(k => EF.slope * x >= k).length };
+}
+export function strength(T) {
+  const now = T[0][0].t, m = T.filter(([L, s]) => now - L.t <= EF.over && s.might !== undefined).map(([, s]) => s.might).sort((a, b) => b - a).slice(0, 2); return m.length ? grade(m.reduce((a, b) => a + b) / m.length) : null;
+}
+export const rating = g => `EF${g.c} · ${g.v} mph`, ratingSaid = g => `about ${g.v} mph, EF${g.c}`;
+const share = p => p < .005 ? '<1%' : Math.min(99, Math.round(p * 100)) + '%';
+// The odds of the winds of each class, weak to violent, as bars. The one in the middle and those next to it stand out.
+export const bars = (g, title, from) => `<h3 class="h">${title}: ${ratingSaid(g)}</h3><div class="meters ef" role="img" aria-label="${g.p.map((p, i) => `EF${i} ${share(p)}`).join(', ')}">${g.p.map((p, i) => `<div class="meter${Math.abs(i - g.c) > 1 ? ' faint' : ''}"><span>EF${i}<small>${EF.mph[i]} mph</small></span><i><u style="width:${Math.max(p * 100, .8)}%"></u></i><b class="num">${share(p)}</b></div>`).join('')}</div>
+  <p class="small" style="margin:8px 0 6px">Half of such tornadoes have more than <b>${g.v} mph</b>, which is the wind of an EF${g.c}. 2 of 3 have their highest wind between <b>${g.lo} and ${g.hi} mph</b>. A survey of the damage would probably say ${g.mid > 2 ? 'EF3 or stronger' : 'about EF' + g.mid}${g.mid < Math.min(3, g.c) ? ', because ratings mostly come out lower than the wind' : ''}.</p>
+  <p class="mute small">A rough guess of the highest wind near the ground, from ${from}. It goes by tornadoes that radar trucks have measured. Weak tornadoes kill too, so take cover from any of them.</p>`;
+
+const R = Math.round;
+export const percent = s => Math.min(99, Math.max(1, Math.floor(s.q * 100 + 1e-6)));            // never rounded up: 50% is red, 49% is not
+// What speaks for it and against it, in plain words: [[name, text], …]
+export function facts(s, L, T, unit = 'mph') {
+  const sp = v => `${R(v / (unit === 'mph' ? MI / 3600 : KT))} ${unit}`, F = [], m = moving(T);
+  F.push(['Rotation', `Winds ${s.apart < MI / 2 ? 'less than half a mile' : (s.apart / MI).toFixed(1) + ' miles'} apart differ by ${sp(s.turn)}. That is a rotational velocity of ${sp(s.turn / 2)}`]);
+  const own = debris(s) && s.q >= FIT.likely, near = s.side && !own; F.push(['Correlation', (s.cc === null ? L.cc ? 'Too little echo here to judge it' : 'This radar did not measure it yet, so the AI goes by the wind and the echo alone' : s.cc.toFixed(2) + ' at the lowest'
+    + (own ? ', inside a strong echo. That is not rain or hail: debris is likely in the air' : near ? '' : s.cc < .8 ? `. That can be debris, but also big hail${s.dbz >= 35 ? '' : ' or a weak echo'}` : s.cc < .93 ? '. A little lower than rain. No clear sign of debris' : '. Only rain or hail, no debris to be seen'))
+    + (near ? `. Right beside it, it drops to ${s.side.cc.toFixed(2)} inside a strong echo: debris is likely in the air` : '')]);
+  F.push(['Echo', s.dbz === null ? 'None right there' : `Up to ${R(s.dbz)} dBZ around it`]);
+  F.push(['Seen', s.n > 1 ? { since: s.since, n: s.n } : 'In this scan only so far']); if (m) F.push(['Moving', m.ms < 2 ? 'Hardly at all' : `${compass(m.to)} at ${sp(m.ms)}`]);
+  F.push(['Height', `The radar's beam is ${(Math.max(0, R(s.up / FT / 100)) * 100).toLocaleString('en-US')} ft higher here than at the radar${s.up > 1800 ? ', so it cannot see what goes on near the ground' : ''}`]); return F;
+}

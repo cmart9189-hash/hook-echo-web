@@ -1,0 +1,89 @@
+// Small helpers shared by every screen.
+export const $ = (s, r = document) => r.querySelector(s);
+export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+export const sleep = ms => new Promise(r => setTimeout(r, ms));
+export const native = window.HookNative || null;                 // the Android side, when there is one
+export const web = window.HookWeb || null;                       // what the browser version adds (web/js/web.js in the project), when this is that one
+export const desk = () => !!web && web.wide.matches;             // the browser version on a computer's screen: the pages stand beside the map
+export const say = (phone, browser) => web ? browser : phone;
+export const hand = s => web ? web.hand(s) : s;                    // with a mouse nobody taps
+export const metered = () => native && native.isMetered ? native.isMetered() : !!web && web.metered();      // on mobile data, or a hotspot
+export const shows = page => document.body.dataset.tab === page || document.body.dataset.beside === page;      // is this page open: as a tab, or on a computer's screen beside the map
+export const foot = () => $('#deck').offsetHeight + (desk() ? 0 : $('#tabs').offsetHeight);      // how much of the map lies below the controls
+export const radio = /[?&]car=/.test((window.location || {}).search), asleep = () => document.hidden && !radio;      // nobody looks. The storm radio's page is never looked at and has to go on
+
+// How much memory the device has, in GB. Browsers say so in steps: 2, 4, 8. Those of Apple and Firefox do not. An iPhone gives a page about as much as a small Android phone.
+export const GB = navigator.deviceMemory || (navigator.maxTouchPoints > 1 ? 4 : 8);
+
+export const store = {
+  get(k, d) { try { const v = localStorage.getItem('he.' + k); return v === null ? d : JSON.parse(v) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('he.' + k, JSON.stringify(v)); return true; } catch { return false; } },      // false: private mode, or full
+};
+
+const saved = store.get('settings', {}), usual = {
+  utc: false, lite: false, radarWind: 'kt', smooth: false, unfold: true, opacity: 0.9, floor: 5, frames: 8,      // frames: how many scans of a live radar are in the loop
+  split: { n: 1, more: ['VEL', 'CC', 'ZDR'], last: null },      // the split screen (split.js): how many maps, what the second to the fourth show, and how many there were the last time
+  play: { speed: 1, hold: 1, before: null, after: null, pictures: null },      // the loop: how fast (0 slow to 3), how many seconds it rests on the last picture, how many scans of a past storm before and after its time, how many pictures of the other maps. null: the usual
+  stormAuto: true, stormDir: 240, stormKt: 30,
+  layers: { warnings: true, watches: true, advisories: false, cells: true, mds: true, reports: false, lightning: false, outlook: false, sites: true, rings: false, roads: true, counties: true, metars: true, tornado: true, odds: true, paths: true },
+  metars: { t: true, td: true, wind: true, gust: true, wx: true, vis: false, ceil: false, p: false, rh: false, feel: false, id: false, cat: true },      // what stands next to each airport
+  tornado: { from: 1 },                                             // which findings are marked: 1 any strong rotation, 2 likely tornadoes only
+  odds: { by: 'tor', from: 0 },                                     // NOAA's odds for every storm: of a tornado, hail (hail) or wind (wind), and from which chance on
+  paths: { from: 0 },                                               // which possible tornado paths are drawn: all, or from which chance on
+  wind: { radar: true, satellite: false, models: true, from: 'both', level: '10m', sky: '10m', over: 'auto', rel: 'auto', colour: 'white', amount: 1 },
+};
+export const settings = { ...usual, ...saved, layers: { ...usual.layers, ...saved.layers }, play: { ...usual.play, ...saved.play }, split: { ...usual.split, ...saved.split }, wind: { ...usual.wind, ...saved.wind }, tornado: { ...usual.tornado, ...saved.tornado }, odds: { ...usual.odds, ...saved.odds }, paths: { ...usual.paths, ...saved.paths }, metars: { ...usual.metars, ...saved.metars } };
+if (!/^(tor|hail|wind)$/.test(settings.odds.by)) settings.odds.by = usual.odds.by;
+export const saveSettings = () => store.set('settings', settings);
+
+// In the phone's app every request goes through /net/, which the Android side answers. That avoids cross-site
+// limits and lets one place handle caching and time-outs. In the browser version the page asks the services itself (web/js/reach.js).
+export const via = (url, o = {}) => '/net/?u=' + encodeURIComponent(url) + (o.range ? '&r=' + o.range[0] + '-' + o.range[1] : '') + (o.cache ? '&c=' + o.cache : '');
+export const ask = (url, o = {}, signal) => web ? web.reach(url, { ...o, signal }) : fetch(via(url, o), { signal });
+// The time limit counts from the last byte: a slow line gets there in the end, a silent one is given up. Who starts anew each time on a weak signal never sees a warning.
+// pulse: { t, tick(n) } for a big download, one for all the pieces of it: then the last byte in any of them counts. tick hears of every n bytes that come in, and of -n if they were in vain.
+export async function net(url, o = {}) {
+  const ctl = new AbortController(), P = o.pulse || { t: 0 }, limit = o.timeout || 20000, from = performance.now(), read = s => o.as === 'text' ? s : JSON.parse(s), cut = () => ctl.abort(); let t, got = 0;
+  const watch = () => { const left = Math.max(from, P.t) + limit - performance.now(); if (left > 0) t = setTimeout(watch, left); else ctl.abort(); }; watch();
+  if (o.signal) { if (o.signal.aborted) cut(); o.signal.addEventListener('abort', cut); }
+  try {
+    const r = await ask(url, o, ctl.signal);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    if (r.body) {
+      const L = [], d = r.body.getReader(); for (let x; !(x = await d.read()).done;) { const n = x.value.length; L.push(x.value); got += n; P.t = performance.now(); if (P.tick) P.tick(n); }
+      const b = new Uint8Array(got); let p = 0; for (const x of L) { b.set(x, p); p += x.length; } return o.as === 'buffer' ? b : read(new TextDecoder().decode(b));
+    }
+    if (o.as === 'buffer') return new Uint8Array(await r.arrayBuffer());
+    return read(await r.text());
+  } catch (e) { if (got && P.tick) P.tick(-got); throw e; } finally { clearTimeout(t); if (o.signal) o.signal.removeEventListener('abort', cut); }
+}
+
+const T = (o, z) => new Intl.DateTimeFormat('en-US', z ? { ...o, timeZone: 'UTC', hour12: false } : o);
+const times = () => ({
+  hm: [T({ hour: 'numeric', minute: '2-digit' }), T({ hour: '2-digit', minute: '2-digit' }, 1)],
+  hms: [T({ hour: 'numeric', minute: '2-digit', second: '2-digit' }), T({ hour: '2-digit', minute: '2-digit', second: '2-digit' }, 1)],
+  day: [T({ weekday: 'short', hour: 'numeric', minute: '2-digit' }), T({ weekday: 'short', hour: '2-digit', minute: '2-digit' }, 1)],
+  far: [T({ weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric' }), T({ weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit' }, 1)],
+  date: [T({ month: 'short', day: 'numeric', year: 'numeric' }), T({ month: 'short', day: 'numeric', year: 'numeric' }, 1)],
+  wd: [T({ weekday: 'short' }), T({ weekday: 'short' }, 1)], weekday: [T({ weekday: 'long' }), T({ weekday: 'long' }, 1)], md: [T({ month: 'long', day: 'numeric' }), T({ month: 'long', day: 'numeric' }, 1)],
+});
+let F, zone, seen = 0;                                           // a drive can lead into another time zone
+const here = () => { const t = Date.now(); if (Math.abs(t - seen) > 2000) { seen = t; const z = Intl.DateTimeFormat().resolvedOptions().timeZone; if (z !== zone) { zone = z; F = times(); } } return F; };
+export const clock = (ms, k = 'hm') => ms ? here()[k][settings.utc ? 1 : 0].format(ms) + (settings.utc && !/^(date|wd|weekday|md)$/.test(k) ? 'Z' : '') : '';
+export const dayClock = ms => clock(ms, Math.abs(ms - Date.now()) > 5 * 864e5 ? 'far' : 'day');      // a weekday alone will do for the next few days
+export function ago(ms) {
+  const s = Math.max(0, (Date.now() - ms) / 1000);
+  return s < 60 ? Math.round(s) + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : s < 172800 ? Math.round(s / 3600) + ' h' : Math.round(s / 86400) + ' days';
+}
+export const isoUTC = ms => new Date(ms).toISOString();
+// A plain table with a line of names on top, as one object a line. None of the tables used here have commas inside a value.
+export const csv = t => { const [h, ...L] = t.trim().split(/\r?\n/).map(l => l.split(',')); return L.filter(l => l.length === h.length).map(l => Object.fromEntries(h.map((k, i) => [k, l[i]]))); };
+export const stamp = ms => isoUTC(ms).replace(/[-:T]/g, '').slice(0, 12);     // YYYYMMDDHHMM
+
+let toastT;
+export function toast(msg, ms = 3200) {
+  const t = $('#toast'); t.textContent = hand(msg); t.classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms);
+}

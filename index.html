@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob: https://unidata-nexrad-level2.s3.amazonaws.com https://unidata-nexrad-level2-chunks.s3.amazonaws.com https://api.weather.gov https://mesonet.agron.iastate.edu https://mapservices.weather.noaa.gov https://www.spc.noaa.gov https://api.open-meteo.com https://gibs.earthdata.nasa.gov https://nowcoast.noaa.gov https://noaa-mrms-pds.s3.amazonaws.com https://noaa-hrrr-bdp-pds.s3.amazonaws.com https://noaa-rap-pds.s3.amazonaws.com https://noaa-rrfs-ops-pds.s3.amazonaws.com https://noaa-gfs-bdp-pds.s3.amazonaws.com https://ecmwf-open-data.storage.googleapis.com https://valhalla1.openstreetmap.de https://router.project-osrm.org https://photon.komoot.io https://geocoding.geo.census.gov https://tiles.openfreemap.org; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="Live weather radar, warnings, outlooks and forecasts for the United States">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f1719">
+<title>Hook Echo</title>
+<script src="check.js"></script>
+<link rel="stylesheet" href="lib/maplibre-gl.css">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="web.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-48.png" sizes="48x48">
+<link rel="apple-touch-icon" href="icons/apple-180.png">
+<meta name="apple-mobile-web-app-title" content="Hook Echo">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="modulepreload" href="js/web.js">
+<link rel="modulepreload" href="js/first.js">
+<link rel="modulepreload" href="js/util.js">
+<link rel="modulepreload" href="js/hosts.js">
+<link rel="modulepreload" href="js/reach.js">
+<link rel="modulepreload" href="js/tiles.js">
+<link rel="modulepreload" href="js/pack.js">
+<link rel="modulepreload" href="js/pieces.js">
+<link rel="modulepreload" href="js/desk.js">
+<link rel="modulepreload" href="js/address.js">
+<link rel="modulepreload" href="js/palettes.js">
+<link rel="modulepreload" href="js/geo.js">
+<link rel="modulepreload" href="js/watch.js">
+<link rel="modulepreload" href="js/offline.js">
+<link rel="modulepreload" href="js/pages.js">
+<link rel="modulepreload" href="js/places.js">
+<link rel="modulepreload" href="js/keys.js">
+<link rel="modulepreload" href="js/app.js">
+<link rel="modulepreload" href="js/wind.js">
+<link rel="modulepreload" href="js/home.js">
+<link rel="modulepreload" href="js/mapstyle.js">
+<link rel="modulepreload" href="js/radarlayer.js">
+<link rel="modulepreload" href="js/ptype.js">
+<link rel="modulepreload" href="js/grid.js">
+<link rel="modulepreload" href="js/ptypelogic.js">
+<link rel="modulepreload" href="js/models.js">
+<link rel="modulepreload" href="js/grib.js">
+<link rel="modulepreload" href="js/modelfields.js">
+<link rel="modulepreload" href="js/modellayer.js">
+<link rel="modulepreload" href="js/playback.js">
+<link rel="modulepreload" href="js/split.js">
+<link rel="modulepreload" href="js/radar.js">
+<link rel="modulepreload" href="js/overlays.js">
+<link rel="modulepreload" href="js/alerts.js">
+<link rel="modulepreload" href="js/outlook.js">
+<link rel="modulepreload" href="js/forecast.js">
+<link rel="modulepreload" href="js/sounding.js">
+<link rel="modulepreload" href="js/tools.js">
+<link rel="modulepreload" href="js/paths.js">
+<link rel="modulepreload" href="js/pathlogic.js">
+<link rel="modulepreload" href="js/archivelogic.js">
+<link rel="modulepreload" href="js/measured.js">
+<link rel="modulepreload" href="js/torlogic.js">
+<link rel="modulepreload" href="js/odds.js">
+<link rel="modulepreload" href="js/oddslogic.js">
+<link rel="modulepreload" href="js/modeltab.js">
+<link rel="modulepreload" href="js/satellite.js">
+<link rel="modulepreload" href="js/flow.js">
+<link rel="modulepreload" href="js/particles.js">
+<link rel="modulepreload" href="js/drive.js">
+<link rel="modulepreload" href="js/drivelogic.js">
+<link rel="modulepreload" href="js/guide.js">
+<link rel="modulepreload" href="js/route.js">
+<link rel="modulepreload" href="js/carsheet.js">
+<link rel="modulepreload" href="js/way.js">
+<link rel="modulepreload" href="js/obs.js">
+<link rel="modulepreload" href="js/metar.js">
+<link rel="modulepreload" href="js/finder.js">
+<link rel="modulepreload" href="js/archive.js">
+</head>
+<body data-tab="radar">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="t-on" viewBox="0 0 24 24"><path d="M12 21V4M6 10l6-6 6 6"/></symbol>
+  <symbol id="t-start" viewBox="0 0 24 24"><path d="M12 21V4M6 10l6-6 6 6"/></symbol>
+  <symbol id="t-turn" viewBox="0 0 24 24"><path d="M6 21v-8a3 3 0 0 1 3-3h11M14 4l6 6-6 6"/></symbol>
+  <symbol id="t-slight" viewBox="0 0 24 24"><path d="M8 21v-7l9-9M9.5 4.5H17.5V12.5"/></symbol>
+  <symbol id="t-sharp" viewBox="0 0 24 24"><path d="M6 21V4l12 12M18.5 7.5V16.5H9.5"/></symbol>
+  <symbol id="t-back" viewBox="0 0 24 24"><path d="M6 21V9a5.5 5.5 0 0 1 11 0v9M12 13.5l5 5 5-5"/></symbol>
+  <symbol id="t-exit" viewBox="0 0 24 24"><path d="M7 21V3M7 15c0-4 3-5 6-6l5-2M12.5 4.5 18.5 6.800 16 12.700"/></symbol>
+  <symbol id="t-merge" viewBox="0 0 24 24"><path d="M12 13V4M6 10l6-6 6 6M12 13c0 4-5 4-5 8M12 13c0 4 5 4 5 8"/></symbol>
+  <symbol id="t-round" viewBox="0 0 24 24"><circle cx="10" cy="10" r="5.5"/><path d="M10 21v-5.5M15.5 10H22M18.5 6.5 22 10l-3.5 3.5"/></symbol>
+  <symbol id="t-ferry" viewBox="0 0 24 24"><path d="M4 14h16l-3 5H7l-3-5ZM12 14V5M8 14v-4h8v4"/></symbol>
+  <symbol id="t-end" viewBox="0 0 24 24"><path d="M6 21V4M6 4h12l-3 4 3 4H6"/></symbol>
+  <symbol id="t-way" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.5"/></symbol>
+  <symbol id="i-radar" viewBox="0 0 24 24"><path d="M12 12 18.4 5.6M20.5 9a9 9 0 1 1-4-5M16.6 10.2a5 5 0 1 1-2.8-2.9"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.6 21.4 20H2.6L12 3.6ZM12 10v4.6"/><circle cx="12" cy="17.2" r="1.1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-outlook" viewBox="0 0 24 24"><path d="M3 5.5 9 3l6 2.5L21 3v15.5L15 21l-6-2.5L3 21V5.5ZM9 3v15.5M15 5.5V21"/></symbol>
+  <symbol id="i-forecast" viewBox="0 0 24 24"><path d="M8 6.5A4.5 4.5 0 0 1 16.4 9M12 1.5V3M4.6 4.6l1 1M2.5 11H4M19.4 4.6l-1 1M7.5 20.5h9.2a3.8 3.8 0 0 0 .5-7.6A5.6 5.6 0 0 0 6.6 14a3.3 3.3 0 0 0 .9 6.5Z"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5ZM3.5 12.2 12 17l8.5-4.8M3.5 16.2 12 21l8.5-4.8"/></symbol>
+  <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.2"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><path d="M12 2v3.8M12 18.2V22M2 12h3.8M18.2 12H22"/></symbol>
+  <symbol id="i-tools" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></symbol>
+  <symbol id="i-split" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.6"/><path d="M12 4.5v15M3.5 12h17"/></symbol>
+  <symbol id="i-split2" viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="15" height="17" rx="2.6"/><path d="M4.5 12h15"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5L7 4.5Z" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 4.5h3.4v15H7zM13.6 4.5H17v15h-3.4z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m5.5 5.5 13 13M18.5 5.5l-13 13"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 14.5 6-6 6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.3"/><path d="m15.3 15.3 5.2 5.2"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.2 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1-5.4-3-5.4 3 1.1-6.1L3.2 9.6l6.1-.8L12 3.2Z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.8"/><path d="M12 6.8V12l3.6 2.2"/></symbol>
+  <symbol id="i-cross" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.6"/><path d="M12 1.8v7M12 15.2v7M1.8 12h7M15.2 12h7"/></symbol>
+  <symbol id="i-slice" viewBox="0 0 24 24"><path d="M3 20.5h18M4 16.5c2.5 0 2.8-8 5.2-8s2.2 4.3 4.3 4.3S16.2 4 18.2 4s2 6 2.8 9.5"/></symbol>
+  <symbol id="i-sounding" viewBox="0 0 24 24"><path d="M4 3v18h17M7.5 20.5c3-6 9.500-7 6-17.5M5.500 12l12-6"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.1"/><path d="M12 2.8v2.6M12 18.600v2.6M2.800 12h2.600M18.600 12h2.600M5.500 5.500l1.850 1.850M16.650 16.650l1.850 1.850M18.500 5.500l-1.850 1.850M7.350 16.650 5.500 18.500"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.800 2.200H4.200L6 16.500ZM10 21.300h4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.500 4.500 4.500L19.500 7"/></symbol>
+  <symbol id="i-metar" viewBox="0 0 24 24"><path d="M4.500 3v18M4.500 4.500 20.500 7v5L4.500 14.500M10 5.400v8.200M15.200 6.200v6.600"/></symbol>
+  <symbol id="i-tornado" viewBox="0 0 24 24"><path d="M3.500 4.500h17M5.500 8.500h13.500M8.500 12.500h8.500M11 16.500h5M12.200 20.500h1.800"/></symbol>
+  <symbol id="i-hail" viewBox="0 0 24 24"><circle cx="8" cy="7" r="3.200"/><circle cx="16.500" cy="11.500" r="3.200"/><circle cx="9.500" cy="17" r="3.200"/></symbol>
+  <symbol id="i-odds" viewBox="0 0 24 24"><circle cx="7" cy="7.500" r="3.200"/><circle cx="17" cy="16.500" r="3.200"/><path d="M18 5 6 19"/></symbol>
+  <symbol id="i-wind" viewBox="0 0 24 24"><path d="M2.800 9h11.700a2.900 2.900 0 1 0-2.800-3.700M2.800 13h15.900a2.900 2.900 0 1 1-2.800 3.700M2.800 17h7.400a2.300 2.300 0 1 1-2.200 3"/></symbol>
+  <symbol id="i-satellite" viewBox="0 0 24 24"><path d="m9.300 11.300 3.400-3.400 3.400 3.400-3.400 3.400ZM11 9.600 7.200 13.400M4 7.400 7.400 4l3.600 3.600L7.600 11ZM14.400 15.200 18 11.600l3.400 3.400-3.600 3.600ZM3 15.200A5.800 5.800 0 0 1 8.800 21M3 18.600A2.400 2.400 0 0 1 5.400 21"/></symbol>
+  <symbol id="i-models" viewBox="0 0 24 24"><path d="M3.500 4v16.500H21M7 16.500c2.200 0 2.700-7 5-7s2.300 3.600 4.300 3.600S19.300 6 20.500 5"/><path d="M7 11.500h.01M7 7.500h.01M12 16.800h.01M16.500 16.800h.01M12 5.500h.01M16.500 8h.01" stroke-width="2.200"/></symbol>
+  <symbol id="i-car" viewBox="0 0 24 24"><path d="M5 11.500 6.600 6.900A2 2 0 0 1 8.500 5.500h7a2 2 0 0 1 1.900 1.400L19 11.500M4 17v-3.500a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2V17ZM5.500 17v2M18.500 17v2"/><path d="M7.500 14.300h.01M16.500 14.300h.01" stroke-width="2.400"/></symbol>
+  
+<symbol id="i-voice" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500H4ZM15.500 9a4.200 4.200 0 0 1 0 6M18 6.300a8 8 0 0 1 0 11.400"/></symbol>
+  
+<symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500H4ZM16 9.700l4.600 4.600M20.600 9.700 16 14.300"/></symbol>
+  
+<symbol id="i-wide" viewBox="0 0 24 24"><path d="M9 3.500H3.500V9M15 20.500h5.500V15M3.500 3.500 10 10M20.500 20.500 14 14"/></symbol>
+  
+<symbol id="i-way" viewBox="0 0 24 24"><path d="M12 3.2 19.4 20 12 16.400 4.600 20 12 3.200Z"/></symbol>
+
+<symbol id="i-path" viewBox="0 0 24 24"><path d="M3 20.500l3.600-3.600M9.200 14.300l3.200-3.200M15 8.500 20.500 3M14.500 3h6v6"/><circle cx="17" cy="17" r="3.200"/></symbol>
+
+<symbol id="i-left" viewBox="0 0 24 24"><path d="m14.500 6-6 6 6 6"/></symbol>
+</defs></svg>
+
+<div id="map" aria-label="Weather map"></div><canvas id="wind" aria-hidden="true"></canvas><div id="shade"></div>
+<div id="cross" aria-hidden="true"><i></i><b></b></div>
+
+<header id="hud">
+  <button id="hud-main" aria-label="Change radar">
+    <span class="l1"><b id="h-code"></b><span id="h-name"></span><svg id="h-more"><use href="#i-down"/></svg></span>
+    <span class="l2"><i id="h-dot"></i><span id="h-what"></span></span>
+  </button>
+  <button id="hud-alert" hidden></button>
+  <button id="hud-tor" hidden></button>
+  <button id="hud-old" hidden></button>
+  <button id="hud-near" hidden></button>
+  <div id="hud-past" hidden><button data-x="list"></button><button data-x="off" aria-label="Take them off the map"><svg><use href="#i-x"/></svg></button></div>
+  <div id="hud-status" role="status" hidden><span></span><i></i></div>
+  <button id="hud-wind" hidden></button>
+</header>
+
+<nav id="side" aria-label="Map tools">
+  <button data-act="layers" aria-label="Layers"><svg><use href="#i-layers"/></svg></button>
+  <button data-act="split" id="b-split" aria-label="Split screen" aria-pressed="false"><svg><use href="#i-split2"/></svg></button>
+  <button data-act="wind" id="b-wind" aria-label="Wind particles" aria-pressed="false"><svg><use href="#i-wind"/></svg></button>
+  <button data-act="metars" id="b-metars" aria-label="METARs" aria-pressed="false"><svg><use href="#i-metar"/></svg></button>
+  <button data-act="locate" aria-label="My location"><svg><use href="#i-locate"/></svg></button>
+  <button data-act="drive" aria-label="Drive mode"><svg><use href="#i-car"/></svg></button>
+  <button data-act="tools" aria-label="Tools"><svg><use href="#i-tools"/></svg></button>
+</nav>
+<div id="tilt" aria-label="Tilt"><button data-act="tilt-up" aria-label="Higher tilt"><svg><use href="#i-up"/></svg></button><output id="tilt-v">0.5°</output><button data-act="tilt-down" aria-label="Lower tilt"><svg><use href="#i-down"/></svg></button></div>
+
+<div id="step" aria-label="Forecast hour"><button data-act="earlier" aria-label="Earlier"><svg><use href="#i-left"/></svg></button><button data-act="later" aria-label="Later"><svg><use href="#i-right"/></svg></button></div>
+
+<p id="credit" hidden>© OpenStreetMap, OpenMapTiles, OpenFreeMap</p>
+<section id="deck" aria-label="Map controls">
+  <div id="legend"><canvas id="bar"></canvas><i id="bar-mark" hidden></i></div>
+  <div id="time"><button id="play" aria-label="Play loop"><svg><use href="#i-play"/></svg></button><button id="many"></button><div id="scrub" role="slider" tabindex="0" aria-label="Time"><div id="ticks"></div><i id="knob"></i></div><button id="now"></button></div>
+  <div id="which" class="seg scroll" aria-label="Forecast model"></div>
+  <div id="chips" class="scroll"></div>
+</section>
+<section id="odeck" aria-label="Outlook controls"></section>
+
+<main id="page-alerts" class="page"></main>
+<main id="page-forecast" class="page"></main>
+
+<section id="drive" aria-label="Drive mode" hidden>
+  <i id="d-me" hidden><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="18.5" fill="#fff"/><path d="M20 6.5 30.5 31 20 25.5 9.5 31Z" fill="#1767ff"/></svg></i>
+  <div id="d-top"><p id="d-demo" hidden></p><button id="d-turn" data-d="turn" hidden></button><button id="d-card" data-d="again" data-level="0"><b id="d-head"></b><span id="d-sub"></span></button><div id="d-more" hidden></div></div>
+  <p id="d-age"></p><p id="d-credit" hidden>© OpenStreetMap</p>
+  <nav id="d-bar"><div id="d-trip" hidden><button data-d="trip"></button><button data-d="end" aria-label="End the directions">End</button></div><button data-d="exit"><svg><use href="#i-x"/></svg><span>Exit</span></button><button data-d="zoom" aria-label="Show more or less of the map"><svg><use href="#i-wide"/></svg><span></span></button><button data-d="voice"><svg><use href="#i-voice"/></svg><span></span></button><button data-d="way"><svg><use href="#i-way"/></svg><span>Directions</span></button><button data-d="car"><svg><use href="#i-car"/></svg><span>In the car</span></button></nav>
+</section>
+
+<nav id="tabs" aria-label="Sections">
+  <button data-tab="radar"><svg><use href="#i-radar"/></svg><span>Radar</span></button>
+  <button data-tab="satellite"><svg><use href="#i-satellite"/></svg><span>Satellite</span></button>
+  <button data-tab="models"><svg><use href="#i-models"/></svg><span>Models</span></button>
+  <button data-tab="alerts"><svg><use href="#i-alert"/></svg><span>Alerts</span><em id="badge" hidden></em></button>
+  <button data-tab="outlook"><svg><use href="#i-outlook"/></svg><span>Outlook</span></button>
+  <button data-tab="forecast"><svg><use href="#i-forecast"/></svg><span>Forecast</span></button>
+</nav>
+
+<div id="scrim"></div>
+<section id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-t"><header><i></i><h2 id="sheet-t"></h2><button data-act="close" aria-label="Close"><svg><use href="#i-x"/></svg></button></header><div id="sheet-b"></div></section>
+<div id="toast" role="status"></div>
+<script src="lib/maplibre-gl.js"></script>
+<noscript><p style="position:fixed;top:40%;left:0;right:0;z-index:99;text-align:center">Hook Echo needs JavaScript, which is switched off in this browser.</p></noscript>
+<script type="module" src="js/web.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

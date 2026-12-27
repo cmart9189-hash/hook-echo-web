@@ -1,0 +1,29 @@
+// The keyboard. The same list stands in pages.js, for the help.
+import { $, $$, clamp } from './util.js';
+import * as desk from './desk.js';
+import * as pages from './pages.js';
+
+const press = s => { const b = $(s); if (b && !b.hidden && !b.disabled) b.click(); }, MAPS = /^(radar|satellite|models)$/;
+const TAB = { r: 'radar', s: 'satellite', m: 'models', o: 'outlook', a: 'alerts', f: 'forecast' }, DO = { l: 'layers', t: 'tools', w: 'wind', g: 'locate', q: 'split' };
+let A = null;
+export function begin(api) {
+  A = api; A.map.keyboard.disable();                              // the map's own keys would move it with the arrows
+  document.addEventListener('keydown', key); document.addEventListener('pointerover', e => { const b = e.target.closest && e.target.closest('button[aria-label],[role=slider]'); if (b && e.pointerType === 'mouse' && !b.dataset.tip) { b.dataset.tip = 1; b.title = hint(b); } });
+}
+// The name of a button and its key, shown when the mouse rests on it
+const NAMES = { split: 'Q', layers: 'L', tools: 'T', wind: 'W', locate: 'G', find: '/', help: '?', 'zoom-in': '+', 'zoom-out': '−', 'tilt-up': '↑', 'tilt-down': '↓', earlier: '←', later: '→' };
+function hint(b) { const k = b.id === 'play' ? 'space' : b.id === 'scrub' ? '← →' : NAMES[b.dataset.act], n = b.getAttribute('aria-label') || ''; return n + (k ? ` (${k})` : ''); }
+
+function key(e) {
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return; const { S, map, engine, models, raster, slice } = A, t = e.target, k = e.key, write = t.matches('input:not([type=range]):not([type=checkbox]),select,textarea');
+  if (k === 'Escape') { e.preventDefault(); if (slice.active) return slice.stop(); if ($('#sheet').classList.contains('on')) return A.closeSheet(); if (desk.close()) return; if (S.drive) return A.ctx.drive.stop(); if (S.inspect) A.setInspect(false); return; }
+  if (write || S.drive) return; const F = S.src === 'site' ? engine : S.src === 'model' ? models : raster, on = MAPS.test(S.tab), way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[k], own = t.closest('button,a,summary');
+  if (way) {
+    if (t.matches('[type=range]') || t.closest('#scrub') && way[0] && !e.shiftKey) return; const list = t.closest('.page,#sheet-b'); if (list && way[1] && !e.shiftKey) return; e.preventDefault();
+    if (e.shiftKey) return map.panBy([way[0] * 160, way[1] * 160], { duration: 220 }); if (!on) return; if (way[1]) { if (S.src === 'site') A.tilt(-way[1]); return; } const n = F.frames.length; if (n < 2) return; A.play(false); if (S.src === 'site') engine.history(); return A.goTo(clamp(F.i + way[0], 0, n - 1));
+  }
+  if (k === ' ') { if (own || !on) return; e.preventDefault(); return e.repeat || A.play(); } if (e.repeat && !/^[+=-]$/.test(k)) return;
+  if (k === '+' || k === '=') return map.zoomIn(); if (k === '-' || k === '_') return map.zoomOut(); if (k === '/') { e.preventDefault(); return pages.search(); } if (k === '?') return pages.help();
+  if (/^[1-9]$/.test(k)) { const b = $$('#chips [data-p]')[k - 1]; if (on && b) b.click(); return; } const c = k.toLowerCase(); if (TAB[c]) return desk.toggle(TAB[c]) || A.tab(TAB[c]);
+  if (c === 'n') return on && press('#now'); if (c === 'v') return desk.setReads(!desk.reads()); if (DO[c]) press(`#side [data-act=${DO[c]}]`);
+}
