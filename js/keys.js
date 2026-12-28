@@ -4,7 +4,7 @@ import * as desk from './desk.js';
 import * as pages from './pages.js';
 
 const press = s => { const b = $(s); if (b && !b.hidden && !b.disabled) b.click(); }, MAPS = /^(radar|satellite|models)$/;
-const TAB = { r: 'radar', s: 'satellite', m: 'models', o: 'outlook', a: 'alerts', f: 'forecast' }, DO = { l: 'layers', t: 'tools', w: 'wind', g: 'locate', q: 'split' };
+const TAB = { r: 'radar', s: 'satellite', m: 'models', o: 'outlook', a: 'alerts', f: 'forecast' }, DO = { l: 'layers', t: 'tools', x: 'tornado', w: 'wind', g: 'locate', q: 'split' };
 let A = null;
 export function begin(api) {
   A = api; A.map.keyboard.disable();                              // the map's own keys would move it with the arrows
@@ -13,7 +13,7 @@ export function begin(api) {
   for (const s of ['#deck', '#odeck']) $(s).addEventListener('wheel', e => { const r = e.target.closest('.scroll'); if (!r || e.ctrlKey || r.scrollWidth <= r.clientWidth + 1 || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return; e.preventDefault(); r.scrollLeft += e.deltaY * (e.deltaMode ? 24 : 1); }, { passive: false });
 }
 // The name of a button and its key, shown when the mouse rests on it
-const NAMES = { split: 'Q', layers: 'L', tools: 'T', wind: 'W', locate: 'G', find: '/', help: '?', 'zoom-in': '+', 'zoom-out': '−', 'tilt-up': '↑', 'tilt-down': '↓', earlier: '←', later: '→' };
+const NAMES = { split: 'Q', layers: 'L', tools: 'T', tornado: 'X', wind: 'W', locate: 'G', find: '/', help: '?', 'zoom-in': '+', 'zoom-out': '−', 'tilt-up': '↑', 'tilt-down': '↓', earlier: '←', later: '→' };
 function hint(b) { const k = b.id === 'play' ? 'space' : b.id === 'scrub' ? '← →' : NAMES[b.dataset.act], n = b.getAttribute('aria-label') || ''; return n + (k ? ` (${k})` : ''); }
 
 function key(e) {

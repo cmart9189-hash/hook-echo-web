@@ -65,6 +65,6 @@ function seek() {
 }
 
 export function begin(api) {
-  A = api; if (page) A.tab(page); const warning = given.get('warning'); if (/^urn:oid:[\w.]+$/.test(warning || '') && window.openAlertId) window.openAlertId(warning); if (scan > 0) seek(); A.map.on('moveend', () => write()); let soon = 0; for (const k of ['click', 'pointerup', 'keyup']) addEventListener(k, () => { clearTimeout(soon); soon = setTimeout(guard, 90); }, true); addEventListener('popstate', e => { if (e.state && e.state.he || extra || quiet) popped(); }); guard();
+  A = api; if (page) A.tab(page); const warning = given.get('warning'); if (/^(urn:oid:[\w.]+|[A-Z]{4}\.[A-Z]{2}\.[A-Z]\.\d{4}\.[\w:-]+)$/.test(warning || '') && window.openAlertId) window.openAlertId(warning); if (scan > 0) seek(); A.map.on('moveend', () => write()); let soon = 0; for (const k of ['click', 'pointerup', 'keyup']) addEventListener(k, () => { clearTimeout(soon); soon = setTimeout(guard, 90); }, true); addEventListener('popstate', e => { if (e.state && e.state.he || extra || quiet) popped(); }); guard();
   addEventListener('hashchange', () => { if (!(history.state && history.state.he)) location.reload(); });      // another link was put into the address bar. The entries written here carry a mark
 }

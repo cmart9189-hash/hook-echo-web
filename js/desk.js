@@ -10,7 +10,7 @@ $('svg defs').insertAdjacentHTML('beforeend', '<symbol id="i-plus" viewBox="0 0 
 $('#tabs').insertAdjacentHTML('beforebegin', `<div id="rail"><img src="icons/icon-48.png" alt="" width="40" height="40">${button('b-find', 'find', 'Search', 'search')}</div><div id="rail-end">${button('b-link', 'link', 'Copy a link to this view', 'link')}${button('b-help', 'help', 'Help and about', 'help')}</div>`);
 $('#step').insertAdjacentHTML('afterend', `<div id="zoom" aria-label="Zoom">${button('', 'zoom-in', 'Zoom in', 'plus')}${button('', 'zoom-out', 'Zoom out', 'minus')}</div><div id="tip" aria-hidden="true" hidden></div>`);
 $('#page-forecast').insertAdjacentHTML('afterend', button('side-x', 'side-close', 'Close', 'x'));
-for (const [act, n] of [['layers', 'Layers'], ['split', 'Split'], ['wind', 'Wind'], ['metars', 'METARs'], ['locate', 'My place'], ['tools', 'Tools']]) $(`#side [data-act=${act}]`).dataset.n = n;
+for (const [act, n] of [['layers', 'Layers'], ['split', 'Split'], ['wind', 'Wind'], ['metars', 'METARs'], ['tornado', 'Tornado'], ['locate', 'My place'], ['tools', 'Tools']]) $(`#side [data-act=${act}]`).dataset.n = n;
 
 // ---- how much of the map is covered ----
 const opened = () => $('#sheet').classList.contains('on') || !!B.dataset.beside, deck = () => parseFloat(document.documentElement.style.getPropertyValue('--deck')) || 0;
@@ -66,7 +66,7 @@ function turn() {
 // ---- the mouse ----
 // Beside it stands what the map shows there, and the key of the colors points at it. Over what can be clicked it becomes a hand.
 let at = null, due = 0, shown = '', on = true; const mouse = matchMedia('(hover:hover)');
-const CLICK = ['tor-i', 'odds-i', 'cells-i', 'lsr-i', 'sites-i', 'obs-c', 'obs-d', 'warn-fill', 'watch-fill', 'md-l', 'ways-i', 'paths-i', 'past-i', 'ways-d', 'paths-d', 'past-d', 'ways-l', 'paths-l', 'past-l', 'ways-c', 'paths-c'];
+const CLICK = ['tor-i', 'odds-i', 'cells-i', 'lsr-i', 'sites-i', 'obs-c', 'obs-d', 'warn-fill', 'watch-fill', 'md-l', 'ways-i', 'paths-i', 'past-i', 'ways-d', 'paths-d', 'past-d', 'ways-l', 'paths-l', 'past-l', 'ways-c', 'paths-c', 'front-x', 'front-h'];
 export const reads = () => on && mouse.matches && wide.matches;
 export const setReads = x => { on = x; tip(); };
 export const painted = () => { if (at) later(); };

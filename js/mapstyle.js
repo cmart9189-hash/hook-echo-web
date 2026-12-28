@@ -19,6 +19,7 @@ export function style() {
       L('urban', 'fill', 'urban', { 'fill-color': C.urban, 'fill-opacity': Z(5.5, 0, 7, 1) }, { min: 5.5 }),
       L('lake', 'fill', 'lake', { 'fill-color': C.lake }, { filter: ['<=', ['get', 'k'], ['+', ['zoom'], 2]] }),
       L('river', 'line', 'river', { 'line-color': C.river, 'line-width': Z(5, .6, 9, 2) }, { min: 5, filter: ['<=', ['get', 'k'], ['+', ['zoom'], 2]] }),
+      { id: 'under-colors', type: 'background', layout: { visibility: 'none' }, paint: {} },      // the lakes and rivers of the street map come before this one, the colors of the weather between the two
       { id: 'under-radar', type: 'background', layout: { visibility: 'none' }, paint: {} },
       { id: 'over-radar', type: 'background', layout: { visibility: 'none' }, paint: {} },
       L('county', 'line', 'county', { 'line-color': C.county, 'line-opacity': Z(5, .05, 7, .2, 10, .28), 'line-width': Z(5, .5, 9, 1) }, { min: 5 }),
@@ -48,8 +49,8 @@ export function addStreets(map) {
   const s = map.getSource('ofm'), t = Date.now(); if (s) { if (!s.tiles && t - tried > 2e4) { tried = t; s.setUrl(STREETS); } return; }      // the first time without a signal: once more
   tried = t; map.addSource('ofm', { type: 'vector', url: STREETS, attribution: 'OpenFreeMap, OpenMapTiles, OpenStreetMap' });
   const o = { source: 'ofm' }, cls = (...c) => ['match', ['get', 'class'], c, true, false], add = (l, b) => map.addLayer(l, b);
-  add(L('s-water', 'fill', 'water', { 'fill-color': C.lake }, { ...o, min: 9.5 }), 'under-radar');
-  add(L('s-stream', 'line', 'waterway', { 'line-color': C.river, 'line-width': Z(10, .6, 14, 2.4) }, { ...o, min: 10 }), 'under-radar');
+  add(L('s-water', 'fill', 'water', { 'fill-color': C.lake }, { ...o, min: 9.5 }), 'under-colors');
+  add(L('s-stream', 'line', 'waterway', { 'line-color': C.river, 'line-width': Z(10, .6, 14, 2.4) }, { ...o, min: 10 }), 'under-colors');
   add(L('s-minor', 'line', 'transportation', { 'line-color': C.road3, 'line-opacity': Z(11.5, 0, 12.5, .5), 'line-width': Z(12, .7, 16, 5) }, { ...o, min: 11.5, filter: cls('minor', 'service') }), 'statex');
   add(L('s-mid', 'line', 'transportation', { 'line-color': C.road3, 'line-opacity': Z(9.8, 0, 10.6, .7), 'line-width': Z(10, .8, 16, 7) }, { ...o, min: 9.8, filter: cls('secondary', 'tertiary') }), 'statex');
   add(L('s-main', 'line', 'transportation', { 'line-color': C.road2, 'line-opacity': .8, 'line-width': Z(9.5, 1.2, 16, 9) }, { ...o, min: 9.5, filter: cls('trunk', 'primary') }), 'statex');

@@ -29,7 +29,7 @@ export class Drive {
   }
   // Another app is in front, or the screen is off. Android sends no positions then, so this says that it stops, and starts over on the way back.
   rest() { if (S.drive !== 'phone' || !document.hidden) return; this.resting = true; const i = info(); if (!i || !i.talks) this.say(this.way.on ? 'Directions and warnings are paused.' + say('To hear both in the background, start the storm radio.', '').replace(/^(?=.)/, ' ') : 'Drive mode is paused.' + say('For warnings in the background, use the storm radio.', '').replace(/^(?=.)/, ' '), 1); }
-  anew() { this.voice = new Voice(); this.opened = this.short = this.deaf = this.gone = this.sought = this.found = this.sharp = this.hazy = this.told = this.lacks = 0; this.began = this.woke = this.beaten = Date.now(); this.trail = []; this.v = 0; this.facts = []; if (this.pos && Date.now() - this.pos.t > 3e4) this.pos = { ...this.pos, old: true }; }
+  anew() { this.voice = new Voice(); this.opened = this.short = this.deaf = this.gone = this.sought = this.found = this.sharp = this.hazy = this.told = this.lacks = this.thinly = 0; this.began = this.woke = this.beaten = Date.now(); this.trail = []; this.v = 0; this.facts = []; if (this.pos && Date.now() - this.pos.t > 3e4) this.pos = { ...this.pos, old: true }; }
 
   start(mode = 'phone') {
     if (S.drive) return; const E = ctx.engine; closeSheet(); play(false);
@@ -162,6 +162,8 @@ export class Drive {
   asOf() { const A = ctx.alerts, s = this.pos && A.around(this.pos); return s ? Math.min(A.at, s.t, this.fault || 1 / 0) : 0; }
   // Something is missing that the card must not hide.
   trouble() { const A = ctx.alerts, at = this.asOf(); if (this.demo) return ''; if (this.fault) return 'Warnings cannot be checked'; if (this.lost() === 'old') return `No position since ${clock(this.pos.t)}`; if (!at) return !A.at ? A.err ? 'Warnings are not loading' : 'Getting the warnings' : A.blind ? 'Not all warnings are loading' : 'Getting the warnings'; return Date.now() - at > 5 * MIN ? `Warnings are from ${clock(at)}` : this.vague() ? 'Your position is only approximate' : ''; }
+  // The Weather Service's server is down and the second source stands in: the warnings are all there, but a new watch would not be.
+  thin() { const A = ctx.alerts; return !this.demo && A.spare > 0 && A.blind && Date.now() - A.nws > 2.5 * MIN; }
   astray() { return this.lost() === 'old' && this.v > 3 && Date.now() - this.pos.t > 10 * MIN; }      // where the car was then says nothing any more
   think(mine) {                                                   // mine: the practice drive has its own clock, and only that one counts there. A new scan on screen comes with the warnings of its own time
     if (!S.drive || !this.pos || this.resting) return; if (this.demo && !mine) return this.demo.t ? undefined : this.show(); if (this.astray()) { this.facts = []; this.thought = Date.now(); return this.show(); } this.thought = Date.now(); const A = ctx.alerts, past = !!ctx.engine.archive, still = !!this.lost();
@@ -177,6 +179,7 @@ export class Drive {
     if (Date.now() - (this.thought || 0) > 4500 && !this.demo) safe(() => this.think()); if (!this.demo) safe(() => this.way.tick()); safe(() => this.sick()); if (!this.pos) safe(() => this.show()); if (S.drive === 'map' && this.free && t > this.free) { this.free = 0; safe(() => this.follow(true, !this.way.close)); } safe(() => this.reach()); safe(() => { const near = ctx.map.getZoom() > 9.4; if (near && navigator.onLine !== false) addStreets(ctx.map); $('#d-credit').hidden = !(near && ctx.map.getSource('ofm')); }); safe(() => this.age());
     const at = this.asOf(), late = !this.demo && at && t - at > 10 * MIN; if (late && !this.deaf && fair) { this.deaf = 1; this.told = t; this.say('No answer from the Weather Service for ten minutes. New warnings may be missing.', 1); } if (!late && at && this.deaf) { this.deaf = 0; this.say('Warnings are up to date again.', 1); }
     if ((this.deaf || this.short) && !(at && !late) && fair && t - this.told > 10 * MIN) { this.told = t; this.say(at ? 'New warnings are still not loading.' : 'The warnings are still not loading.', 1); }
+    if (!this.thin()) this.thinly = 0; else if (!this.thinly && this.opened && fair && t - ctx.alerts.nws > 10 * MIN) { this.thinly = 1; this.say('The server of the Weather Service is down. Its warnings come in over another line, but a new watch may be missing.', 1); }
     if (this.vague() && !this.hazy) { this.hazy = 1; this.say('Your position is only approximate.' + (this.barred() ? ' On the phone, allow the precise location for Hook Echo.' : ''), 1); }
     const no = this.lost(), gone = no === 'old' || this.way.blind(24), radio = S.drive !== 'phone'; if (no === 'no' && !this.sought && (this.deny || Date.now() - this.began > 25e3)) { this.sought = 1; this.say(radio ? this.off ? 'I cannot see where you are. Location is switched off on the phone.' : 'I cannot see where you are. On the phone, allow location for Hook Echo all the time.' : this.deny ? 'Location is off for Hook Echo. Turn it on in the settings of the phone.' : 'Still looking for your position.', 1); }
     if (gone && !this.gone && fair) { this.gone = 1; this.say('I have lost your position.', 1); } if (!no && !gone && this.gone) { this.gone = 0; this.say('Your position is back.', 1); }
@@ -194,6 +197,7 @@ export class Drive {
       ({ head, sub } = card(top, clock)); const rest = F.slice(1), more = S.drive === 'map' ? rest.filter(f => f.level > 1 && f.a && /^(Tornado|Extreme Wind)/.test(f.a.event)).slice(0, 1) : rest.slice(0, 2);
       for (const f of more) { const c = card(f, clock); L.push(eyes() ? [c.head, c.sub].filter(Boolean).join(' · ') : brief(f, clock)); } if (bad) L.push(bad);
     }
+    if (calm && this.thin() && !this.deny && this.pos && !this.pos.old) L.push('Watches may be missing');      // beside a warning that would only be clutter
     if (this.dumb()) L.push(`This ${say('phone', 'browser')} has no voice, so nothing is read out`);
     if (this.mini) { if (!calm) { head = brief(top, clock); sub = bad; } else if (sub === 'No strong storms around you') sub = ''; else if (!bad && top && !this.lost() && !this.deny) { head = brief(top, clock); sub = ''; } if (this.note > Date.now()) sub = 'The voice is off'; }
     const put = (q, t) => { const e = $(q); if (e.textContent !== t) e.textContent = t; }, D = this.demo; $('#d-demo').hidden = !D; put('#d-demo', D ? `Practice drive · May 20, 2013${D.t ? ', ' + clock(D.t) : ''}` : '');
@@ -232,7 +236,7 @@ export class Drive {
   again() {
     if (this.way.on && S.drive !== 'phone') { this.way.retry(); this.say(this.way.words(), 5); }
     if (this.lost() === 'no') return this.say(this.deny ? 'I cannot see where you are. Location is off.' : 'I do not know yet where you are.', 1);
-    const L = this.facts.filter((f, i) => f.level || !i).slice(0, 2), bad = this.trouble(); this.say([bad && (/osition/.test(bad) ? this.lost() ? 'Your position is not up to date.' : 'Your position is only approximate.' : 'The warnings are not up to date.'), !L.some(f => f.level) && (!bad || /approximate/.test(bad)) && none(this.facts) + '.', ...L.map(f => words(f, clock))].filter(Boolean).join(' '), 1);
+    const L = this.facts.filter((f, i) => f.level || !i).slice(0, 2), bad = this.trouble(); this.say([bad && (/osition/.test(bad) ? this.lost() ? 'Your position is not up to date.' : 'Your position is only approximate.' : 'The warnings are not up to date.'), !L.some(f => f.level) && (!bad || /approximate/.test(bad)) && none(this.facts) + '.', ...L.map(f => words(f, clock)), this.thin() && 'Watches may be missing.'].filter(Boolean).join(' '), 1);
   }
 
   /* ---------- buttons ---------- */

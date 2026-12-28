@@ -21,7 +21,12 @@ const FROM = {
 const X = lon => (lon + 180) / 360, Y = lat => .5 - Math.asinh(Math.tan(lat * Math.PI / 180)) / 2 / Math.PI;
 const box = (w, s, e, n, nx) => { const d = (X(e) - X(w)) / (nx - 1); return { x0: X(w), y0: Y(n), s: d, nx, ny: Math.ceil((Y(s) - Y(n)) / d) + 1 }; };
 export const US = { id: 'us', us: true, win: box(-130, 20.5, -60, 53, 1000) };
-const zones = new Map([['us', US]]);
+const zones = new Map([['us', US]]), within = (W, x, y) => x >= W.x0 && x <= W.x0 + (W.nx - 1) * W.s && y >= W.y0 && y <= W.y0 + (W.ny - 1) * W.s;
+// The national map from far out: a square is far larger than the surroundings of a radar there, so each of the lands outside the lower 48 has one map as well. The first one that a place lies in counts
+const LANDS = [US, ...[['ak', -176, 50, -126, 72, 260], ['hi', -164, 15, -151, 26, 120], ['pr', -90, 10, -60, 25, 200], ['gu', 140, 9, 150, 18, 100]].map(([id, ...b]) => ({ id, us: false, win: box(...b) }))];
+export const landAt = (lat, lon) => LANDS.find(L => within(L.win, X(lon), Y(lat))) || US;
+// The ones that the echoes of a square are in. v: how strong they are, n by n points, z/x/y: which square
+export function landsIn(v, n, z, x, y) { const w = 2 ** z, has = new Set(); for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) if (v[k] > 1) { const L = LANDS.find(L => within(L.win, (x + (i + .5) / n) / w, (y + (j + .5) / n) / w)); if (L) has.add(L); } return LANDS.filter(L => has.has(L)); }
 export function zoneOf(lat, lon) {
   if (lat > 24 && lat < 50 && lon > -125.5 && lon < -66) return US; const id = lat.toFixed(1) + ',' + lon.toFixed(1); let z = zones.get(id);
   if (!z) { const h = 4.6, w = Math.min(20, h / Math.cos((Math.abs(lat) + h) * Math.PI / 180)); zones.set(id, z = { id, us: false, win: box(lon - w, lat - h, lon + w, lat + h, 120) }); } return z;
@@ -33,7 +38,7 @@ export function files(k, t, now = Date.now()) {
   const m = FROM[k], step = m.every * H, at = Math.round(t / m.step / H) * m.step * H, L = []; if (t < m.since) return L;
   for (let run = Math.floor(Math.min(at - H, now - m.lag * MIN) / step) * step, n = 0; n < m.tries; n++, run -= step) L.push({ run, h: (at - run) / H, url: m.url(run, (at - run) / H) }); return L;
 }
-export const ROOM = GB > 4 ? 14 : 9;                                // maps in memory, about 3 MB each and almost as much again on the graphics chip. The longest loop of a past storm needs 13
+export const ROOM = GB > 4 ? 14 : 9, load = z => z.us ? 1 : .1;      // maps of the lower 48 in memory, about 3 MB each and almost as much again on the graphics chip. The longest loop of a past storm needs 13. load: what one counts for, for the others are small
 const gone = e => /^HTTP (403|404)/.test(e && e.message);
 
 export class Falls extends EventTarget {
@@ -77,7 +82,7 @@ export class Falls extends EventTarget {
     }
     return m;
   }
-  trim() { for (const [id, m] of this.maps) { if (this.maps.size <= ROOM) break; if (m.p) continue; this.maps.delete(id); if (m.map) this.emit('free', m.map); } }
+  trim() { let all = 0; for (const m of this.maps.values()) all += load(m.z); for (const [id, m] of this.maps) { if (all <= ROOM) break; if (m.p) continue; all -= load(m.z); this.maps.delete(id); if (m.map) this.emit('free', m.map); } }
 
   // What falls at time t: two maps and how far t is from the one to the other. While only one of the two is there, that one. Null: none yet.
   at(z, t) {
@@ -119,16 +124,20 @@ const FAR = 50; export const STRONG = 35;
 export function stray({ a, b }, x, y) {
   if (!a.near || !b.near) return false; const { x0, y0, s, nx, ny } = a.win, i = Math.round((x - x0) / s), j = Math.round((y - y0) / s); if (i < 0 || j < 0 || i >= nx || j >= ny) return false; const k = j * nx + i; return Math.min(a.near[k], b.near[k]) > FAR;
 }
-// Paints it again by what falls. p: the pixels (one number each), n: how many in a row, z/x/y: which tile, q: from Falls.whole(), or null if it is not known. Echoes weaker than floor are left out: most of them are no weather.
-export function repaint(p, n, z, x, y, q, floor) {
-  const T = table('TYPE'), L = new Uint32Array(lut('TYPE').buffer), w = 2 ** z;
+// Paints it again by what falls. p: the pixels (one number each), n: how many in a row, z/x/y: which tile, q: from Falls.whole(), one or several for different lands, or null if it is not known. Echoes weaker than floor are left out: most of them are no weather.
+// vals: how strong the echoes are, in the numbers of nation-worker.js (v / 2 - 33 dBZ, 0 for none), if that is known already and p is still empty.
+export function repaint(p, n, z, x, y, q, floor, vals) {
+  const T = table('TYPE'), L = new Uint32Array(lut('TYPE').buffer), w = 2 ** z, Q = [q].flat().filter(Boolean), one = Q.length < 2 && Q[0];
   for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) {
-    const c = p[k], v = c >>> 24 ? dbzOf(c & 0xffffff) : -99; if (v < floor) { p[k] = 0; continue; }
-    const X = (x + (i + .5) / n) / w, Y = (y + (j + .5) / n) / w; if (q && v < STRONG && stray(q, X, Y)) { p[k] = 0; continue; }
-    p[k] = L[(q && kindAt(q, X, Y)) * N + Math.max(0, Math.min(N - 1, Math.floor((v - T.min) / (T.max - T.min) * N)))];
+    const c = p[k], v = vals ? vals[k] > 1 ? vals[k] / 2 - 33 : -99 : c >>> 24 ? dbzOf(c & 0xffffff) : -99; if (v < floor) { p[k] = 0; continue; }
+    const X = (x + (i + .5) / n) / w, Y = (y + (j + .5) / n) / w, q = one ? within(one.a.win, X, Y) && one : Q.find(q => within(q.a.win, X, Y)); if (q && v < STRONG && stray(q, X, Y)) { p[k] = 0; continue; }
+    p[k] = L[(q ? kindAt(q, X, Y) : 0) * N + Math.max(0, Math.min(N - 1, Math.floor((v - T.min) / (T.max - T.min) * N)))];
   }
   return p;
 }
+
+// The same for one place: the kind, or -1 where nothing is drawn
+export function fallAt(q, lat, lon, v, floor) { const x = X(lon), y = Y(lat), W = q && q.a.win; return v < floor || q && v < STRONG && stray(q, x, y) ? -1 : q && within(W, x, y) ? kindAt(q, x, y) : 0; }
 
 // ---- the key ----
 // One strip for each kind, from weak to strong. mark: a kind and a value to point at.

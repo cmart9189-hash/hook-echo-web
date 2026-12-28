@@ -30,7 +30,7 @@ const saved = store.get('settings', {}), usual = {
   split: { n: 1, more: ['VEL', 'CC', 'ZDR'], last: null },      // the split screen (split.js): how many maps, what the second to the fourth show, and how many there were the last time
   play: { speed: 1, hold: 1, before: null, after: null, pictures: null },      // the loop: how fast (0 slow to 3), how many seconds it rests on the last picture, how many scans of a past storm before and after its time, how many pictures of the other maps. null: the usual
   stormAuto: true, stormDir: 240, stormKt: 30,
-  layers: { warnings: true, watches: true, advisories: false, cells: true, mds: true, reports: false, lightning: false, outlook: false, sites: true, rings: false, roads: true, counties: true, metars: true, tornado: true, odds: true, paths: true },
+  layers: { warnings: true, watches: true, advisories: false, cells: true, mds: true, reports: false, lightning: false, outlook: false, sites: true, rings: false, roads: true, counties: true, metars: true, tornado: true, size: true, odds: true, paths: true, fronts: true },
   metars: { t: true, td: true, wind: true, gust: true, wx: true, vis: false, ceil: false, p: false, rh: false, feel: false, id: false, cat: true },      // what stands next to each airport
   tornado: { from: 1 },                                             // which findings are marked: 1 any strong rotation, 2 likely tornadoes only
   odds: { by: 'tor', from: 0 },                                     // NOAA's odds for every storm: of a tornado, hail (hail) or wind (wind), and from which chance on
@@ -55,10 +55,11 @@ export const settled = () => { base = copy(settings); };      // what a link ask
 export const via = (url, o = {}) => '/net/?u=' + encodeURIComponent(url) + (o.range ? '&r=' + o.range[0] + '-' + o.range[1] : '') + (o.cache ? '&c=' + o.cache : '');
 export const ask = (url, o = {}, signal) => web ? web.reach(url, { ...o, signal }) : fetch(via(url, o), { signal });
 // The time limit counts from the last byte: a slow line gets there in the end, a silent one is given up. Who starts anew each time on a weak signal never sees a warning.
+// It fails with a TimeoutError then, and with an AbortError only if whoever asked does not want it any more (signal).
 // pulse: { t, tick(n) } for a big download, one for all the pieces of it: then the last byte in any of them counts. tick hears of every n bytes that come in, and of -n if they were in vain.
 export async function net(url, o = {}) {
-  const ctl = new AbortController(), P = o.pulse || { t: 0 }, limit = o.timeout || 20000, from = performance.now(), read = s => o.as === 'text' ? s : JSON.parse(s), cut = () => ctl.abort(); let t, got = 0;
-  const watch = () => { const left = Math.max(from, P.t) + limit - performance.now(); if (left > 0) t = setTimeout(watch, left); else ctl.abort(); }; watch();
+  const ctl = new AbortController(), P = o.pulse || { t: 0 }, limit = o.timeout || 20000, from = performance.now(), read = s => o.as === 'text' ? s : JSON.parse(s), cut = () => ctl.abort(); let t, got = 0, late = false;
+  const watch = () => { const left = Math.max(from, P.t) + limit - performance.now(); if (left > 0) t = setTimeout(watch, left); else { late = true; ctl.abort(); } }; watch();
   if (o.signal) { if (o.signal.aborted) cut(); o.signal.addEventListener('abort', cut); }
   try {
     const r = await (o.by || ask)(url, o, ctl.signal);
@@ -69,7 +70,7 @@ export async function net(url, o = {}) {
     }
     if (o.as === 'buffer') return new Uint8Array(await r.arrayBuffer());
     return read(await r.text());
-  } catch (e) { if (got && P.tick) P.tick(-got); throw e; } finally { clearTimeout(t); if (o.signal) o.signal.removeEventListener('abort', cut); }
+  } catch (e) { if (got && P.tick) P.tick(-got); throw late ? new DOMException('No answer', 'TimeoutError') : e; } finally { clearTimeout(t); if (o.signal) o.signal.removeEventListener('abort', cut); }
 }
 
 // A file of the app itself. On the phone it is always there. In a browser the line may drop for a moment, or the server hand out an error instead.

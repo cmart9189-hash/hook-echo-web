@@ -32,7 +32,7 @@ const SIDES = { bottom: [.45, -.4], 'bottom-left': [1.5, -.4], 'bottom-right': [
 let signs = [], seats = [], pins = [], at = 0, ruler = null, mine = null;      // mine: where the blue dot is
 const long = (t, px) => { ruler = ruler || document.createElement('canvas').getContext('2d'); ruler.font = `${px}px "${BOLD[0]}"`; return ruler.measureText(t).width; };
 const signBox = (s, side) => { const T = TEXT[s.level], [x, y] = SIDES[side], w = long(s.text, T), h = 1.2 * T, l = x * T - (/^(bottom|top)$/.test(side) ? w / 2 : /right$/.test(side) ? w : 0), t = y * T - (/^bottom/.test(side) ? h : side === 'top' ? 0 : h / 2); return [l - 20, t - 4, l + w + 6, t + h + 5]; };
-const pinSize = (level, z) => { const [a, b] = level === 1 ? [.5, .8] : [.72, 1.05]; return a + (b - a) * Math.min(1, Math.max(0, (z - 4) / 5)); }, pinBoxes = (p, z) => { const k = pinSize(p.level, z), T = p.level === 1 ? 13 : 16, a = 1.1 * T - 2, b = a + 4 + Math.max(long(p.p + '%', T), p.ef ? long(p.ef, .82 * T) : 0); return [[-15 * k, -42 * k, 15 * k, -8 * k], ...(p.level > 1 || z >= 7.5 ? [[p.left ? -b : a, (p.ef ? -2.7 : -2.2) * T, p.left ? -a : b, (p.ef ? -.5 : -1) * T]] : [])]; };
+const pinSize = (level, z) => { const [a, b] = level === 1 ? [.5, .8] : [.72, 1.05]; return a + (b - a) * Math.min(1, Math.max(0, (z - 4) / 5)); }, pinBoxes = (p, z) => { const k = pinSize(p.level, z), T = p.level === 1 ? 13 : 16, a = 1.1 * T - 2, b = a + 4 + Math.max(long(p.p + '%', T), p.ef ? long(p.ef, .82 * T) : 0, p.wide ? long(p.wide, .82 * T) : 0), n = p.ef ? p.wide ? 2 : 1 : 0; return [[-15 * k, -42 * k, 15 * k, -8 * k], ...(p.level > 1 || z >= 7.5 ? [[p.left ? -b : a, [-2.2, -2.7, -3.1][n] * T, p.left ? -a : b, [-1, -.5, -.1][n] * T]] : [])]; };
 const shift = (b, q) => [b[0] + q.x, b[1] + q.y, b[2] + q.x, b[3] + q.y], cover = (b, L) => L.reduce((n, o) => n + Math.max(0, Math.min(b[2], o[2]) - Math.max(b[0], o[0])) * Math.max(0, Math.min(b[3], o[3]) - Math.max(b[1], o[1])), 0) / ((b[2] - b[0]) * (b[3] - b[1]));
 // The number of a pin stands to its right, or to its left where another pin, the number of a surer one or the blue dot of your own place is in the way. No pin goes without: the map itself would let the number of a weaker one push out that of the surest. Says whether one has changed sides.
 function aside(map) {
@@ -42,7 +42,7 @@ function aside(map) {
     if (left !== !!p.left) { p.left = left; turned = true; } B.push(...on(p).slice(1));
   }); return turned;
 }
-function drawPins(map) { put(map, 'tornado', [...pins.filter(s => s.trail.length > 1).map(s => feat({ type: 'LineString', coordinates: s.trail }, { c: PIN[s.level] })), ...pins.map(s => pt(s.lon, s.lat, { i: s.i, level: s.level, p: s.p, ef: s.ef || '', left: !!s.left }))]); }
+function drawPins(map) { put(map, 'tornado', [...pins.filter(s => s.trail.length > 1).map(s => feat({ type: 'LineString', coordinates: s.trail }, { c: PIN[s.level] })), ...pins.map(s => pt(s.lon, s.lat, { i: s.i, level: s.level, p: s.p, ef: s.ef || '', wide: s.wide || '', left: !!s.left }))]); }
 function seat(map) {
   const z = map.getZoom(), had = new Map(z === at ? seats.map(q => [q.s.id, q.side]) : []), P = pins.flatMap(p => pinBoxes(p, z).map(b => shift(b, map.project([p.lon, p.lat])))), T = [], out = []; at = z;
   for (const s of signs) {
@@ -80,7 +80,7 @@ function icons(map) {
 export function install(map) {
   icons(map); let was = 0; const look = far => { const z = map.getZoom(), t = pins.length > (mine ? 0 : 1) && (!far || Math.abs(z - was) > far) && (was = z, aside(map)); if (t) drawPins(map); if (signs.length && (t || (far ? Math.abs(z - at) > far : z !== at))) drawSigns(map); }; map.on('zoom', () => look(.3)); map.on('moveend', () => look(0));
   const src = id => map.addSource(id, { type: 'geojson', data: EMPTY, tolerance: 0.2 });
-  ['spc', 'md', 'warn', 'cells', 'tracks', 'lsr', 'obs', 'sites', 'rings', 'places', 'me', 'slice', 'focus', 'tornado', 'odds', 'signs', 'paths', 'ways', 'past'].forEach(src);
+  ['spc', 'md', 'warn', 'cells', 'tracks', 'lsr', 'obs', 'sites', 'rings', 'places', 'me', 'slice', 'focus', 'torsize', 'tornado', 'odds', 'signs', 'paths', 'ways', 'past'].forEach(src);
   const add = (id, type, source, paint, o = {}) => map.addLayer({ id, type, source, paint, ...o }, o.before || 'under-labels');
   const line = { 'line-join': 'round', 'line-cap': 'round' };
 
@@ -113,6 +113,8 @@ export function install(map) {
   add('odds-l', 'line', 'odds', { 'line-color': ['get', 'c'], 'line-width': width(0) }, { filter: from(OUTLINED), layout: { ...line, 'line-sort-key': ['get', 'p'] } });
   add('tracks-x', 'line', 'tracks', { 'line-color': '#0a1011', 'line-width': 3.6, 'line-opacity': .6 }, { minzoom: 5.5, layout: line });
   add('tracks-l', 'line', 'tracks', { 'line-color': '#fff', 'line-width': 1.500 }, { minzoom: 5.5, layout: line });
+  // How wide a likely tornado would be, to scale: broken lines around the range that holds 2 of 3, and the best guess in between. From further out the mark itself would cover it
+  add('size-f', 'fill', 'torsize', { 'fill-color': ['get', 'c'], 'fill-opacity': Z(10, 0, 11, .16) }, { minzoom: 10 }); add('size-x', 'line', 'torsize', { 'line-color': '#0a1011', 'line-width': 3.8, 'line-opacity': Z(10, 0, 11, .55) }, { minzoom: 10 }); add('size-l', 'line', 'torsize', { 'line-color': ['get', 'c'], 'line-width': 1.4, 'line-opacity': Z(10, 0, 11, 1) }, { minzoom: 10, filter: is('mid') }); add('size-r', 'line', 'torsize', { 'line-color': ['get', 'c'], 'line-width': 2, 'line-opacity': Z(10, 0, 11, 1), 'line-dasharray': [3, 2] }, { minzoom: 10, filter: is('hi', 'lo') });
   add('tor-x', 'line', 'tornado', { 'line-color': '#0a1011', 'line-width': 5.4, 'line-opacity': .6 }, { filter: ['==', ['geometry-type'], 'LineString'], layout: line }); add('tor-l', 'line', 'tornado', { 'line-color': ['get', 'c'], 'line-width': 2.6, 'line-dasharray': [1.6, 1.4] }, { filter: ['==', ['geometry-type'], 'LineString'] });
   add('slice-x', 'line', 'slice', { 'line-color': '#0a1011', 'line-width': 6 }, { layout: line }); add('slice-l', 'line', 'slice', { 'line-color': '#f2d493', 'line-width': 3 }, { layout: line });
 
@@ -133,7 +135,7 @@ export function install(map) {
   for (const s of ['past', 'paths', 'ways']) sym(s + '-i', s, { 'text-field': ['get', 'text'], 'text-font': BOLD, 'text-size': ['match', ['get', 'k'], 'hour', 13, 15], 'text-variable-anchor-offset': ['match', ['get', 'd'], 0, off('bottom', 'top', 'left', 'right'), 1, off('top-left', 'bottom-right', 'right', 'left'), 3, off('bottom-left', 'top-right', 'left', 'right'), off('left', 'right', 'bottom', 'top')], 'text-justify': 'auto', 'symbol-sort-key': ['-', ['get', 'p']], 'text-padding': 1 }, { ...halo, 'text-color': ['get', 'c'], 'text-opacity': ['max', .75, ['get', 'o']], 'text-halo-width': 1.9 }, { filter: ['all', is('lab', 'hour'), ['>=', ['zoom'], ['get', 'z']]] });
   sym('places-i', 'places', { 'icon-image': 'home', 'icon-allow-overlap': true, 'text-field': ['step', ['zoom'], '', 6, ['get', 'n']], 'text-font': BOLD, 'text-size': 14, 'text-offset': [0, .9], 'text-anchor': 'top', 'text-optional': true }, halo);
   sym('odds-i', 'signs', { 'icon-image': ['get', 'pic'], 'icon-text-fit': 'both', 'icon-text-fit-padding': [0, 1, 1, 0], 'text-field': ['get', 'text'], 'text-font': BOLD, 'text-size': ['at', ['get', 'l'], ['literal', TEXT]], 'text-anchor': ['get', 'side'], 'text-offset': ['match', ['get', 'side'], ...Object.entries(SIDES).slice(1).flatMap(([k, o]) => [k, ['literal', o]]), ['literal', SIDES.bottom]], 'text-allow-overlap': true, 'icon-allow-overlap': true, 'symbol-sort-key': ['get', 'p'] }, { 'text-color': ['case', ['>', ['get', 'l'], 3], '#14100a', '#fff'] }, { filter: from(TAGGED) });
-  const said = ['case', ['==', ['get', 'ef'], ''], ['format', ['concat', ['get', 'p'], '%']], ['format', ['concat', ['get', 'p'], '%\n'], {}, ['get', 'ef'], { 'font-scale': .82 }]];      // how sure, and below it how strong
+  const said = ['case', ['==', ['get', 'ef'], ''], ['format', ['concat', ['get', 'p'], '%']], ['format', ['concat', ['get', 'p'], '%\n'], {}, ['concat', ['get', 'ef'], ['case', ['==', ['get', 'wide'], ''], '', '\n'], ['get', 'wide']], { 'font-scale': .82 }]];      // how sure, and below it how strong and how wide
   sym('tor-i', 'tornado', { 'icon-image': ['concat', 'tor-', ['get', 'level']], 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 4, ['match', ['get', 'level'], 1, .5, .72], 9, ['match', ['get', 'level'], 1, .8, 1.05]],
     'text-field': ['step', ['zoom'], ['case', ['>', ['get', 'level'], 1], said, ''], 7.500, said], 'text-font': BOLD, 'text-size': ['match', ['get', 'level'], 1, 13, 16], 'text-anchor': ['case', ['get', 'left'], 'right', 'left'], 'text-justify': ['case', ['get', 'left'], 'right', 'left'], 'text-line-height': 1.05, 'text-offset': ['match', ['get', 'level'], 1, ['case', ['get', 'left'], ['literal', [-1, -1.5]], ['literal', [1, -1.5]]], ['case', ['get', 'left'], ['literal', [-1.1, -1.6]], ['literal', [1.1, -1.6]]]], 'text-allow-overlap': true, 'symbol-sort-key': ['get', 'p'] }, halo, { filter: ['==', ['geometry-type'], 'Point'] });
   sym('me-i', 'me', { 'icon-image': ['coalesce', ['get', 'i'], 'me'], 'icon-rotate': ['coalesce', ['get', 'r'], 0], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true });
@@ -146,12 +148,12 @@ export const vis = (map, ids, on) => ids.forEach(i => map.getLayer(i) && map.set
 // Which layers a map can carry. view: 'site', 'past' (the scans of a past storm), 'drive' (drive mode, whatever the switches say), 'national', 'satellite', 'model' or 'outlook'.
 // Nothing live is drawn over a forecast map or a past storm, and nothing of a past storm over a live map.
 const LIVE = ['site', 'national', 'satellite', 'outlook'], SKY = ['site', 'national', 'satellite'], DISH = ['site', 'past', 'national'];
-const ON = { warnings: [...LIVE, 'past', 'drive'], watches: SKY, cells: [...SKY, 'past', 'drive'], mds: LIVE, reports: LIVE, lightning: LIVE, sites: DISH, rings: [...DISH, 'drive'], metars: [...SKY, 'past'], tornado: ['site', 'past'], odds: [...SKY, 'past'], paths: [...SKY, 'past'] };
+const ON = { warnings: [...LIVE, 'past', 'drive'], watches: SKY, cells: [...SKY, 'past', 'drive'], mds: LIVE, reports: LIVE, lightning: LIVE, sites: DISH, rings: [...DISH, 'drive'], metars: [...SKY, 'past'], tornado: ['site', 'past'], size: ['site', 'past'], odds: [...SKY, 'past'], paths: [...SKY, 'past'], fronts: [...SKY, 'past'] };
 export const fits = (key, view) => !ON[key] || ON[key].includes(view);
 export function applyLayers(map, view, old = false) {              // old: the storm markers in hand are those of a past storm
   const V = (ids, key, also = true) => vis(map, ids, (view === 'drive' || settings.layers[key]) && fits(key, view) && also);
   V(['warn-fill', 'warn-x', 'warn-l'], 'warnings'); V(['watch-fill', 'watch-line'], 'watches'); V(['cells-i', 'tracks-x', 'tracks-l'], 'cells', !old || view === 'past' || view === 'drive'); V(['md-x', 'md-l', 'md-t'], 'mds');
-  V(['lsr-i'], 'reports'); vis(map, ['ltg'], fits('lightning', view)); V(['obs-d', 'obs-b', 'obs-c'], 'metars'); V(['tor-i', 'tor-x', 'tor-l'], 'tornado'); V(['odds-x', 'odds-l', 'odds-i'], 'odds'); vis(map, [...['paths', 'ways'].flatMap(s => ['f', 'e', 'o', 'x', 'r', 'c', 'l', 'd', 'i'].map(k => `${s}-${k}`)), 'past-x', 'past-l', 'past-d', 'past-i'], fits('paths', view));      // one path can be looked at while the switch is off, so that is up to paths.js
+  V(['lsr-i'], 'reports'); vis(map, ['ltg'], fits('lightning', view)); V(['obs-d', 'obs-b', 'obs-c'], 'metars'); V(['tor-i', 'tor-x', 'tor-l'], 'tornado'); V(['size-f', 'size-x', 'size-l', 'size-r'], 'size', settings.layers.tornado); V(['odds-x', 'odds-l', 'odds-i'], 'odds'); V(['front-x', 'front-d', 'front-l', 'front-f', 'front-h'], 'fronts'); vis(map, [...['paths', 'ways'].flatMap(s => ['f', 'e', 'o', 'x', 'r', 'c', 'l', 'd', 'i'].map(k => `${s}-${k}`)), 'past-x', 'past-l', 'past-d', 'past-i'], fits('paths', view));      // one path can be looked at while the switch is off, so that is up to paths.js
   V(['sites-i'], 'sites'); V(['rings-l'], 'rings'); V(['county', 'cname'], 'counties'); V(['road1', 'road1x', 'road2', 'road3', 'shield'], 'roads');
 }
 
@@ -174,7 +176,8 @@ export function setObs(map, list) {                                // [{ id, lat
   }));
 }
 
-export function setTornado(map, list) {                            // [{ i: its rank, lat, lon, level, p, ef: '~EF3 · 150 mph' or '', trail: [[lon, lat], …] }], the surest first
+export function setTornado(map, list) {                            // [{ i: its rank, lat, lon, level, p, ef: '~EF3 · 150 mph' or '', wide: '100–900 yd wide' or '', size: { yards, lo, hi } or null, trail: [[lon, lat], …] }], the surest first
+  put(map, 'torsize', list.flatMap(s => s.size ? [['hi', s.size.hi], ['mid', s.size.yards], ['lo', s.size.lo]].map(([k, y]) => feat({ type: 'Polygon', coordinates: [circle(s.lat, s.lon, y * .9144 / 2, 48)] }, { k, c: PIN[s.level] })) : []));
   if (pins.length && !list.length) at = 0; pins = list; aside(map); drawPins(map); if (signs.length) drawSigns(map);      // without the pins every sign goes back to its best place
 }
 export function setSites(map, sites, on) { put(map, 'sites', sites.map(s => pt(s[4], s[3], { id: s[0], on: s[0] === on }))); }

@@ -26,6 +26,10 @@ const P = {
     [0, 34, 42, 46, .8], [3 * k, 70, 86, 92, 1], [8 * k, 40, 150, 90, 1], [13 * k, 236, 220, 60, 1], [19 * k, 250, 128, 30, 1], [26 * k, 226, 30, 40, 1], [34 * k, 240, 90, 220, 1], [40 * k, 255, 255, 255, 1]] },
 };
 P.SRV = P.VEL;
+// The speed of the wind on the national map, in the colors that the forecast maps have for the wind at 5,000 feet (air() in modelfields.js). There a calm is clear, here it is a dim blue: it says that the radars see it.
+P.WIND = { min: 0, max: 127 * k, wind: true, dp: 0, ticks: [20, 40, 60, 80, 100, 120], s: [
+  [0, 58, 78, 108, .5], [11 * k, 64, 104, 160, .62], [19 * k, 44, 120, 200, .76], [27 * k, 24, 150, 184, .82], [36 * k, 24, 164, 98, .84], [44 * k, 100, 208, 136, .88], [51 * k, 255, 240, 110, .93],
+  [60 * k, 255, 150, 30, .93], [71 * k, 236, 62, 40, .92], [85 * k, 206, 24, 122, .92], [102 * k, 232, 112, 240, .94], [127 * k, 255, 232, 255, .96]] };
 
 // What falls. Each kind has a colour of its own, from dim for weak to bright for strong; at: the dBZ those five shades stand for. The four of the
 // weather stay apart for colour-blind eyes too, rain and ice above all. The forecast maps use the same (modelfields.js). The first is for echoes of which it is not known yet.

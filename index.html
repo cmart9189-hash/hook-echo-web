@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob: https://unidata-nexrad-level2.s3.amazonaws.com https://unidata-nexrad-level2-chunks.s3.amazonaws.com https://api.weather.gov https://mesonet.agron.iastate.edu https://mapservices.weather.noaa.gov https://www.spc.noaa.gov https://api.open-meteo.com https://gibs.earthdata.nasa.gov https://nowcoast.noaa.gov https://noaa-mrms-pds.s3.amazonaws.com https://noaa-hrrr-bdp-pds.s3.amazonaws.com https://noaa-rap-pds.s3.amazonaws.com https://noaa-rrfs-ops-pds.s3.amazonaws.com https://noaa-gfs-bdp-pds.s3.amazonaws.com https://ecmwf-open-data.storage.googleapis.com https://valhalla1.openstreetmap.de https://router.project-osrm.org https://photon.komoot.io https://geocoding.geo.census.gov https://tiles.openfreemap.org; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob: https://unidata-nexrad-level2.s3.amazonaws.com https://unidata-nexrad-level2-chunks.s3.amazonaws.com https://unidata-nexrad-level3.s3.amazonaws.com https://unidata-nexrad-level3.s3.us-east-1.amazonaws.com https://unidata-nexrad-level3.s3.dualstack.us-east-1.amazonaws.com https://api.weather.gov https://mesonet.agron.iastate.edu https://mapservices.weather.noaa.gov https://www.spc.noaa.gov https://api.open-meteo.com https://gibs.earthdata.nasa.gov https://nowcoast.noaa.gov https://noaa-mrms-pds.s3.amazonaws.com https://noaa-hrrr-bdp-pds.s3.amazonaws.com https://noaa-rap-pds.s3.amazonaws.com https://noaa-rrfs-ops-pds.s3.amazonaws.com https://noaa-gfs-bdp-pds.s3.amazonaws.com https://ecmwf-open-data.storage.googleapis.com https://valhalla1.openstreetmap.de https://router.project-osrm.org https://photon.komoot.io https://geocoding.geo.census.gov https://tiles.openfreemap.org; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="Live weather radar, warnings, outlooks and forecasts for the United States">
@@ -32,6 +32,7 @@
 <link rel="modulepreload" href="js/palettes.js">
 <link rel="modulepreload" href="js/geo.js">
 <link rel="modulepreload" href="js/watch.js">
+<link rel="modulepreload" href="js/backup.js">
 <link rel="modulepreload" href="js/offline.js">
 <link rel="modulepreload" href="js/pages.js">
 <link rel="modulepreload" href="js/places.js">
@@ -64,6 +65,8 @@
 <link rel="modulepreload" href="js/torlogic.js">
 <link rel="modulepreload" href="js/odds.js">
 <link rel="modulepreload" href="js/oddslogic.js">
+<link rel="modulepreload" href="js/torsize.js">
+<link rel="modulepreload" href="js/tornadotools.js">
 <link rel="modulepreload" href="js/modeltab.js">
 <link rel="modulepreload" href="js/satellite.js">
 <link rel="modulepreload" href="js/flow.js">
@@ -77,7 +80,10 @@
 <link rel="modulepreload" href="js/obs.js">
 <link rel="modulepreload" href="js/metar.js">
 <link rel="modulepreload" href="js/finder.js">
+<link rel="modulepreload" href="js/fronts.js">
+<link rel="modulepreload" href="js/frontlogic.js">
 <link rel="modulepreload" href="js/archive.js">
+<link rel="modulepreload" href="js/nation.js">
 </head>
 <body data-tab="radar">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -134,7 +140,8 @@
   
 <symbol id="i-way" viewBox="0 0 24 24"><path d="M12 3.2 19.4 20 12 16.400 4.600 20 12 3.200Z"/></symbol>
 
-<symbol id="i-path" viewBox="0 0 24 24"><path d="M3 20.500l3.600-3.600M9.200 14.300l3.200-3.200M15 8.500 20.500 3M14.500 3h6v6"/><circle cx="17" cy="17" r="3.200"/></symbol>
+<symbol id="i-size" viewBox="0 0 24 24"><path d="M3.5 5v14M20.5 5v14M7.5 12h9M10.5 8.5 7 12l3.5 3.5M13.5 8.5 17 12l-3.5 3.5"/></symbol>
+  <symbol id="i-path" viewBox="0 0 24 24"><path d="M3 20.500l3.600-3.600M9.200 14.300l3.200-3.200M15 8.500 20.500 3M14.500 3h6v6"/><circle cx="17" cy="17" r="3.200"/></symbol>
 
 <symbol id="i-left" viewBox="0 0 24 24"><path d="m14.500 6-6 6 6 6"/></symbol>
 </defs></svg>
@@ -161,6 +168,7 @@
   <button data-act="split" id="b-split" aria-label="Split screen" aria-pressed="false"><svg><use href="#i-split2"/></svg></button>
   <button data-act="wind" id="b-wind" aria-label="Wind particles" aria-pressed="false"><svg><use href="#i-wind"/></svg></button>
   <button data-act="metars" id="b-metars" aria-label="METARs" aria-pressed="false"><svg><use href="#i-metar"/></svg></button>
+  <button data-act="tornado" id="b-tornado" aria-label="Tornado tools" aria-pressed="false"><svg><use href="#i-tornado"/></svg></button>
   <button data-act="locate" aria-label="My location"><svg><use href="#i-locate"/></svg></button>
   <button data-act="drive" aria-label="Drive mode"><svg><use href="#i-car"/></svg></button>
   <button data-act="tools" aria-label="Tools"><svg><use href="#i-tools"/></svg></button>

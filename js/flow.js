@@ -22,6 +22,8 @@ export class Flow {
     this.map = map; this.E = engine; this.M = models; this.kept = new Map(); this.jobs = new Map(); this.p = new Particles(map, $('#wind')); this.p.gaps = () => gaps(map); this.q = null; this.two = false; this.said = null;
     map.on('moveend', () => this.later(90)); addEventListener('resize', () => this.later(200));
   }
+  // The national map of the velocity or of the speed of the wind: there the wind comes from several radars at once (nation.js), at 5,000 feet.
+  get many() { const R = ctx.raster; return S.src === 'national' && !!R && !!R.it && /^(VEL|WIND)$/.test(R.it.id); }
   get on() { return !S.drive && !!TABS[S.tab] && !!settings.wind[S.tab]; }
   toggle(on = !settings.wind[S.tab]) { if (!TABS[S.tab]) return; settings.wind[S.tab] = on; saveSettings(); this.sync(); }
 
@@ -39,7 +41,7 @@ export class Flow {
     if (!on) { clearTimeout(this.t); this.p.stop(); if (this.q) this.q.stop(); this.two = false; this.halt(); this.kept.clear(); return; }
     const rel = this.rel = this.moves(this.E.product), two = this.two = !!ctx.split && ctx.split.on && ctx.split.ids.some(id => this.moves(id) !== rel), storm = ctx.layer.opt.storm;
     if (two && !this.q) { this.q = new Particles(this.map, document.createElement('canvas')); this.q.gaps = this.p.gaps; ctx.split.spread(this.q); }
-    const o = { density: W.amount, colour: W.colour, faint: site && W.from !== 'model' ? .5 : 1, only: site && W.from === 'radar', foot: ctx.split && ctx.split.on ? 0 : foot(), still: matchMedia('(prefers-reduced-motion:reduce)').matches };
+    const o = { density: W.amount, colour: W.colour, faint: (site || this.many) && W.from !== 'model' ? .5 : 1, only: (site || this.many) && W.from === 'radar', foot: ctx.split && ctx.split.on ? 0 : foot(), still: matchMedia('(prefers-reduced-motion:reduce)').matches };
     this.p.set({ ...o, rel: rel ? storm : null }); this.p.start(); if (two) { this.q.set({ ...o, rel: rel ? null : storm }); if (!this.q.running) { this.q.setField(this.p.f); this.q.start(); } } else if (this.q) this.q.stop(); this.later(0);
   }
   later(ms) { if (!this.on) return; clearTimeout(this.t); this.t = setTimeout(() => this.run(), ms); }
@@ -60,9 +62,9 @@ export class Flow {
       const thin = this.M.metered && !own && /^(hrrr|rrfs)$/.test(s.model) && this.map.getZoom() < 6.5;
       return { radar: null, models: thin ? ['gfs', s.model] : [s.model], level, t: s.frame.t, run: s.frame.run, thin };
     }
-    const F = S.src === 'site' ? E.frames : ctx.raster.frames, f = S.src === 'site' && E.frame; if (!F.length || S.src === 'site' && !(f && f.sweep)) return null;
+    const many = this.many, F = S.src === 'site' ? E.frames : ctx.raster.frames, f = S.src === 'site' ? E.frame : many ? F[S.playing ? F.length - 1 : ctx.raster.i] : null; if (!F.length || S.src === 'site' && !(f && f.sweep)) return null;      // a loop of the national map goes by too fast, so there the newest wind stays
     const c = this.map.getCenter(), near = c.lat > 21 && c.lat < 53 && c.lng > -135 && c.lng < -60;                   // roughly where the HRRR reaches
-    return { radar: W.from !== 'model' && f || null, models: S.src === 'site' && W.from === 'radar' ? [] : near && !this.M.metered ? ['hrrr', 'gfs'] : ['gfs'], level: S.src === 'satellite' ? W.sky : W.level, t: F[F.length - 1].t };      // one hour of model wind does for a whole loop
+    return { radar: W.from !== 'model' && f || null, models: (S.src === 'site' || many) && W.from === 'radar' ? [] : near && !this.M.metered ? ['hrrr', 'gfs'] : ['gfs'], level: S.src === 'satellite' ? W.sky : many ? 850 : W.level, t: F[F.length - 1].t };      // one hour of model wind does for a whole loop
   }
 
   // One at a time, newest wish last: a playing loop asks more often than a phone can answer.
@@ -84,11 +86,11 @@ export class Flow {
     if (!this.on || src !== S.src || at !== this.at) return; this.show(f ? this.kept.get(k) || null : null, m, P);
   }
   keep(k, v) { this.kept.set(k, v); if (this.kept.size > Math.max(32, this.E.frames.length + 6)) this.kept.delete(this.kept.keys().next().value); }
-  key(f) { return ['r', f.vol.id, f.t, f.count, f.sweep.elev.toFixed(1), this.E.wind && this.E.wind.from].join(); }
+  key(f) { return f.mos ? ['n', f.t, ctx.nation.have(f.t)].join() : ['r', f.vol.id, f.t, f.count, f.sweep.elev.toFixed(1), this.E.wind && this.E.wind.from].join(); }
   // What the radar measured in scan f, worked out once.
   radar(f, win, at) {
     const k = this.key(f), id = k + at; if (this.jobs.has(id)) return this.jobs.get(id);
-    const j = this.E.flow(win, f).catch(() => null).then(r => { this.jobs.delete(id); if (at === this.at) this.keep(k, r); }); this.jobs.set(id, j); return j;
+    const j = (f.mos ? ctx.nation.flow(win, f.t) : this.E.flow(win, f)).catch(() => null).then(r => { this.jobs.delete(id); if (at === this.at) this.keep(k, r); }); this.jobs.set(id, j); return j;
   }
   // While a loop plays, the scans to come are worked out beforehand, one in each worker, so that each has its own wind when its turn comes.
   // Pictures go first: right after a tap on another product or tilt this waits until all of the loop has it.
@@ -120,9 +122,9 @@ export class Flow {
       f = { ...r, u, v };
     }
     if (m) this.from = P.hour; if (f || !wait || this.from !== P.hour) this.field(f);                           // while the right wind loads: none, rather than that of another hour or height
-    const from = [r && 'radar', m && `${MODELS[m.model].n} at ${high(m.level === '80m' && /^(ecmwf|aifs)$/.test(m.model) ? '100m' : m.level)}`].filter(Boolean).join(' + ');
+    const from = [r && (P.radar.mos ? 'the radars' : 'radar'), m && `${MODELS[m.model].n} at ${high(m.level === '80m' && /^(ecmwf|aifs)$/.test(m.model) ? '100m' : m.level)}`].filter(Boolean).join(' + ');
     const c = this.map.getCenter(), off = S.src === 'model' && this.M.shown && !this.M.value(c.lng, c.lat);           // off the edge of this model, which another line says
-    this.say(off ? null : !from ? wait ? 'loading' : P.radar && !P.models.length ? 'no velocity in this scan' : 'not available right now' : from + (wait ? ', model loading' : '') + (this.rel && !this.two ? ', storm-relative' : '') + (P.thin && m && m.model === 'gfs' ? ', to save data' : '')); if (f && P.radar) this.hint();
+    this.say(off ? null : !from ? wait ? 'loading' : P.radar && !P.models.length ? P.radar.mos ? 'none seen here' : 'no velocity in this scan' : 'not available right now' : from + (wait ? ', model loading' : '') + (this.rel && !this.two ? ', storm-relative' : '') + (P.thin && m && m.model === 'gfs' ? ', to save data' : '')); if (f && P.radar) this.hint();
   }
   say(t) {
     if (t === this.said) return; this.said = t; const e = $('#hud-wind'); e.hidden = !t; if (!t) return; e.innerHTML = '<svg><use href="#i-wind"/></svg><span></span>'; for (const x of (t === 'loading' ? 'Loading the wind' : 'Wind: ' + t).split(/(?<=,) /)) { const b = document.createElement('i'); b.textContent = x; e.lastElementChild.append(b, ' '); }
@@ -130,11 +132,11 @@ export class Flow {
   hint() { if (store.get('windHint', false)) return; store.set('windHint', true); toast('The streaks show the wind. Tap the line at the top for its height and color', 5200); }
 
   options() {
-    const W = settings.wind, on = () => !!settings.wind[S.tab], seg = (k, L) => `<div class="seg" data-g="${k}">${L.map(([v, n]) => `<button data-v="${v}" aria-pressed="${v === String(W[k])}">${n}</button>`).join('')}</div>`, site = S.src === 'site', key = S.src === 'model' ? 'over' : S.src === 'satellite' ? 'sky' : 'level', still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+    const W = settings.wind, on = () => !!settings.wind[S.tab], seg = (k, L) => `<div class="seg" data-g="${k}">${L.map(([v, n]) => `<button data-v="${v}" aria-pressed="${v === String(W[k])}">${n}</button>`).join('')}</div>`, site = S.src === 'site', many = this.many, key = S.src === 'model' ? 'over' : S.src === 'satellite' ? 'sky' : 'level', still = matchMedia('(prefers-reduced-motion:reduce)').matches;
     const b = sheet('Wind particles', `<button class="row" role="switch" aria-checked="${on()}" data-on="1"><span class="g"><b>Show on ${S.src === 'model' ? 'the forecast maps' : S.src === 'satellite' ? 'satellite pictures' : 'the radar'}</b><small>${still ? 'Streaks along the wind. The bright end points where it is going. Longer means stronger' : 'Moving streaks that follow the wind. Longer and faster means stronger'}</small></span><i class="sw"></i></button>
-      ${site ? `<h3 class="h">Wind from</h3>${seg('from', [['both', 'Both'], ['radar', 'Radar only'], ['model', 'Model only']])}<p class="mute small" style="margin-top:8px">Bright streaks are where the radar measured the wind. It only sees movement toward or away from itself, so the part across the beam is an estimate from the pattern around it. Faint streaks come from a forecast model.</p>
+      ${site || many ? `<h3 class="h">Wind from</h3>${seg('from', [['both', 'Both'], ['radar', 'Radar only'], ['model', 'Model only']])}<p class="mute small" style="margin-top:8px">${many ? 'Bright streaks are the wind that the radars see, put together from all that reach a place. Faint streaks come from a forecast model. Both are about 5,000 feet up.' : 'Bright streaks are where the radar measured the wind. It only sees movement toward or away from itself, so the part across the beam is an estimate from the pattern around it. Faint streaks come from a forecast model.'}</p>` : ''}${site ? `
       <h3 class="h">Relative to the storm</h3>${seg('rel', [['auto', 'Automatic'], ['on', 'Always'], ['off', 'Never']])}<p class="mute small" style="margin-top:8px">Takes out the storm's own movement, so rotation closes into a circle. Automatic does this with Storm-relative and Rotation, on each map of a split screen for itself.</p>` : ''}
-      <h3 class="h">Height of the model wind</h3><div class="scroll" data-g="${key}" style="display:flex;gap:8px;margin:0 -18px;padding:0 18px">${[...(key === 'over' ? [['auto', 'Matches the map']] : []), ...LEVELS].map(([v, n]) => `<button class="chip" data-v="${v}" aria-pressed="${String(v) === String(W[key])}">${n}</button>`).join('')}</div><p class="mute small" style="margin-top:8px">33 and 260 feet are above the ground, the others above sea level.</p>
+      ${many ? '' : `<h3 class="h">Height of the model wind</h3><div class="scroll" data-g="${key}" style="display:flex;gap:8px;margin:0 -18px;padding:0 18px">${[...(key === 'over' ? [['auto', 'Matches the map']] : []), ...LEVELS].map(([v, n]) => `<button class="chip" data-v="${v}" aria-pressed="${String(v) === String(W[key])}">${n}</button>`).join('')}</div><p class="mute small" style="margin-top:8px">33 and 260 feet are above the ground, the others above sea level.</p>`}
       <h3 class="h">Look</h3>${seg('colour', [['white', 'White'], ['speed', 'Colored by speed']])}<div class="key" ${W.colour === 'speed' ? '' : 'hidden'}>${speedKey()}</div><label class="row"><span class="g"><b>How many</b><input type="range" min=".5" max="2" step=".25" value="${W.amount}" data-amount="1"></span></label>`, { peek: true });
     b.onclick = e => {
       const o = e.target.closest('[data-on]'), v = e.target.closest('[data-v]'); if (o) { this.toggle(!on()); o.setAttribute('aria-checked', on()); }

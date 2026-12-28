@@ -1,30 +1,36 @@
 // Warnings for the own places while the page is open, on a computer also in a tab behind others. A phone or tablet stops a page as soon as something else is in front of it.
 // In the phone's app Android does that in the background, with the page closed too. For a page in a browser that would take a server that sends the messages, and there is none. The switches are those of the Alerts page (alerts.js), under the same names as on the phone.
 import { $, store, clock, net, hand, safe } from './util.js';
+import { backup, has, YOUNG } from './backup.js';
+import { distToPoly, outline } from './geo.js';
 
 const USUAL = { on: false, tor: true, svr: true, ffw: true, watch: true, other: false, loud: true, me: true }, MIN = 6e4;
 export const kind = e => /^(Tornado|Extreme Wind) Warning$/.test(e) ? 'tor' : e === 'Severe Thunderstorm Warning' ? 'svr' : e === 'Flash Flood Warning' ? 'ffw' : /^(Tornado|Severe Thunderstorm) Watch$/.test(e) ? 'watch' : /Warning$/.test(e) ? 'other' : '';
 const one = (P, k) => ((P[k] || [])[0] || '') + '';
-// What there is to say about an alert of the Weather Service: { key, kind, title, text, end, id }. null: it is over, or called off. A warning that gets worse has another key, so it is told again.
+// What there is to say about an alert of the Weather Service: { key, kind, title, text, end, id, sent }. null: it is over, or called off. A warning that gets worse has another key, so it is told again.
 export function told(f, now = Date.now()) {
   const p = f.properties, P = p.parameters || {}, end = Date.parse(p.ends || p.expires), v = /\/O\.([A-Z]{3})\.([A-Z]{4})\.([A-Z]{2})\.([A-Z])\.(\d{4})\./.exec(one(P, 'VTEC')), k = kind(p.event);
   if (!k || p.status !== 'Actual' || p.messageType === 'Cancel' || v && /^(CAN|EXP)$/.test(v[1]) || !(end > now)) return null;
   const threat = one(P, 'tornadoDamageThreat'), seen = one(P, 'tornadoDetection'), storm = one(P, 'thunderstormDamageThreat'), flood = one(P, 'flashFloodDamageThreat'), wind = parseInt(one(P, 'maxWindGust')), hail = parseFloat(one(P, 'maxHailSize'));
   const worst = threat === 'CATASTROPHIC' ? 'Tornado Emergency' : flood === 'CATASTROPHIC' ? 'Flash Flood Emergency' : threat === 'CONSIDERABLE' && k === 'tor' ? 'Dangerous Tornado Warning' : storm === 'DESTRUCTIVE' ? 'Destructive Thunderstorm Warning' : p.event;
-  return { id: p.id, kind: k, end, title: worst, key: [v ? v.slice(2).join('.') : p.event + p.senderName + p.onset, threat, seen === 'OBSERVED' ? 'seen' : '', storm === 'DESTRUCTIVE' ? 'worse' : '', flood === 'CATASTROPHIC' ? 'worst' : ''].join('|'),
+  return { id: p.id, kind: k, end, sent: Date.parse(p.sent), title: worst, key: [v ? v.slice(2).join('.') : p.event + p.senderName + p.onset, threat, seen === 'OBSERVED' ? 'seen' : '', storm === 'DESTRUCTIVE' ? 'worse' : '', flood === 'CATASTROPHIC' ? 'worst' : ''].join('|'),
     text: [`Until ${clock(end, end - now > 9e6 ? 'day' : 'hm')}.`, k === 'tor' && (seen === 'OBSERVED' ? 'Tornado confirmed.' : seen ? 'Tornado seen by radar.' : ''), wind > 0 && k !== 'watch' && `Wind to ${wind} mph.`, hail > 0 && k !== 'watch' && `Hail to ${hail} in.`, k === 'tor' && 'Take cover now.', k === 'ffw' && 'Move to higher ground.'].filter(Boolean).join(' ') };
 }
 
-let c = { ...USUAL, places: [] }, open = new Map(), heard = null, at = 0, timer = 0, busy = false, sound = null, title = document.title; const can = 'Notification' in window;      // open: the notifications in sight, heard: what has been told already, until when it holds
+let c = { ...USUAL, places: [] }, open = new Map(), heard = null, held = new Map(), at = 0, timer = 0, busy = false, sound = null, title = document.title; const can = 'Notification' in window;      // open: the notifications in sight, heard: what has been told already, until when it holds, held: what was in effect at each place the last time
 const url = p => `https://api.weather.gov/alerts/active?status=actual&message_type=alert,update&point=${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
 async function look() {
   if (!c.on || busy || navigator.onLine === false) return; busy = true;
   try {
-    const now = Date.now(), all = await Promise.all(c.places.map(p => net(url(p), { timeout: 15000 }).then(j => (j.features || []).map(f => ({ ...safe(() => told(f, now)), n: p.n })).filter(w => w.key && c[w.kind]), () => null))); if (all.length) { if (all.every(L => !L)) return; at = now; }
+    let own = true, lost = 0; const now = Date.now(), list = j => { if (!Array.isArray(j.features)) throw new Error('no list'); return j.features; }, was = held, here = p => net(url(p), { timeout: 15000 }).then(list).then(F => [F, false]).catch(() => { own = false; return backup().then(L => L && [L.filter(f => distToPoly(p.lat, p.lon, outline(f.geometry)) === 0), true]); }); held = new Map();
+    const all = await Promise.all(c.places.map(p => here(p).catch(() => null).then(r => {
+      const id = p.n + url(p), old = (was.get(id) || []).filter(w => w.end > now && c[w.kind]); if (!r) { lost++; held.set(id, old); return old; } const [F, raw] = r, L = F.map(f => ({ ...safe(() => told(f, now)), n: p.n, raw })).filter(w => w.key && c[w.kind]);
+      L.push(...old.filter(w => w.raw !== raw && now - w.sent < YOUNG && !L.some(x => x.key === w.key))); held.set(id, L); return L;      // one source is often a minute ahead of the other. So after a change what the other had from the last minutes stays, see join() in alerts.js
+    }))); if (lost < all.length) at = now;      // own: all of it is from the Weather Service's own server. The second source has no watches. lost: places for which neither of them has answered. What is known for those stays until its time is over
     if (!heard) { heard = new Map(store.get('heard', [])); const r = navigator.serviceWorker && await navigator.serviceWorker.getRegistration().catch(() => null); if (r) for (const n of await r.getNotifications().catch(() => [])) if (n.tag && n.tag !== 'test' && !open.has(n.tag)) open.set(n.tag, n); }      // what was told before the page loaded itself again is still in sight, and is to go when it is over
-    const on = new Map(); for (const w of all.filter(Boolean).flat()) if (on.has(w.key)) on.get(w.key).n.push(w.n); else on.set(w.key, { ...w, n: [w.n] });      // one warning for two of the places is told once
-    for (const [k, w] of on) if (!heard.has(k)) { heard.set(k, w.end); await tell(w); }
-    if (all.every(Boolean)) for (const [k, n] of open) if (!on.has(k)) { n.close(); open.delete(k); }      // over, or called off
+    const on = new Map(); for (const w of all.flat()) if (on.has(w.key)) on.get(w.key).n.push(w.n); else on.set(w.key, { ...w, n: [w.n] });      // one warning for two of the places is told once
+    for (const [k, w] of on) { const first = !heard.has(k); heard.set(k, w.end); if (first) await tell(w); }      // the end can move
+    for (const [k, n] of open) if (!on.has(k) && (heard.get(k) < now || !lost && (own || has(k)))) { n.close(); open.delete(k); if (heard.get(k) > now) heard.delete(k); }      // over, or called off. Should it come back it is told again. The second source can tell that only for the kinds it has
     for (const [k, end] of heard) if (end < now - 36e5) heard.delete(k); store.set('heard', [...new Map([...store.get('heard', []).filter(x => x[1] > now - 36e5), ...heard])]);
     const top = [...on.values()].filter(w => /^(tor|svr|ffw)$/.test(w.kind)).sort((a, b) => 'tor svr ffw'.indexOf(a.kind) - 'tor svr ffw'.indexOf(b.kind))[0]; document.title = top ? `⚠ ${top.title}, ${short(top)}` : title;      // the only thing of the page to be seen while its tab is behind others
   } finally { busy = false; }

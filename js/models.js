@@ -161,7 +161,7 @@ export function bands(g, { x0, y0, s, nx, ny }) {
 // ---- helpers ----
 const halt = s => { if (s && s.aborted) throw s.reason; };
 // A second try after a moment, unless the first ran out of time.
-const again = async (f, signal) => { try { return await f(); } catch (e) { halt(signal); if (e.name === 'AbortError') throw e; await sleep(700); halt(signal); return f(); } };
+const again = async (f, signal) => { try { return await f(); } catch (e) { halt(signal); if (/^(Abort|Timeout)Error$/.test(e.name)) throw e; await sleep(700); halt(signal); return f(); } };
 const nearest = (F, t) => F.reduce((b, f, k) => Math.abs(f.t - t) <= Math.abs(F[b].t - t) ? k : b, 0);
 const buffers = parts => [...new Set(parts.map(p => p.buffer))];
 

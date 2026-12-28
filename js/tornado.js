@@ -131,7 +131,7 @@
   let net = null; const bytes = s => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; };
   function load(J) {                                               // weights as 16-bit numbers with a scale for each table, trees as one long list of nodes
     const W = {}; for (const k in J.net) { const [f, s] = J.net[k], q = new Int16Array(bytes(s)), w = W[k] = new Float32Array(q.length); for (let i = 0; i < q.length; i++) w[i] = q[i] * f; }
-    const wood = t => ({ F: new Uint8Array(bytes(t.f)), T: new Float32Array(bytes(t.t)), R: new Uint16Array(bytes(t.r)), roots: t.roots, base: t.base }); net = { W, C: J.conv, mean: J.mean, sd: J.sd, log: J.log, flags: J.flags, ...wood(J.trees), ef: J.ef && wood(J.ef) };
+    const wood = t => ({ F: new Uint8Array(bytes(t.f)), T: new Float32Array(bytes(t.t)), R: new Uint16Array(bytes(t.r)), roots: t.roots, base: t.base }); net = { W, C: J.conv, mean: J.mean, sd: J.sd, log: J.log, flags: J.flags, ...wood(J.trees), ef: J.ef && wood(J.ef), wide: J.wide && wood(J.wide) };
   }
   // Each tree: from its root to the left while the number is no larger than the threshold (the left child comes right after), otherwise over to the right one. Leaves add up.
   function forest(x, wood = net) {
@@ -165,11 +165,12 @@
   // One score for each spot, the mean of both: 0 is as likely as not, 3 is very sure. A spot the trees are certain about is not looked at any closer.
   const DULL = -6.5, score = (S, c) => { const t = forest(c.x); return t < DULL ? t : (t + network(c.x, patch(S, c))) / 2; };
   const might = c => net.ef ? forest(c.x, net.ef) : undefined;                           // how strong it would be as a tornado: 0 is weak, 3 is violent. torlogic.js makes a rating of it
+  const wide = c => net.wide ? forest(c.x, net.wide) : undefined;                         // how wide it would be, roughly the natural logarithm of the yards. torlogic.js makes a width of it
   function judge(S, L = find(S)) {
     if (!net) load(root.TORNET); const no = v => v === undefined || v !== v ? null : v; for (const c of L) c.z = score(S, c); L.sort((a, b) => b.z - a.z);
-    return L.map((c, i) => ({ r: c.r, az: c.az, z: c.z, might: might(c), turn: c.tight, apart: c.apart, up: c.f.height * 1e3, dbz: no(c.f.zmax), cc: no(c.f.ccmin), around: no(c.f.ccbg), low: no(c.f.a80) || 0, pics: i < 12 && c.z > -3 ? pictures(S, c) : null }));
+    return L.map((c, i) => ({ r: c.r, az: c.az, z: c.z, might: might(c), wide: wide(c), turn: c.tight, apart: c.apart, up: c.f.height * 1e3, dbz: no(c.f.zmax), cc: no(c.f.ccmin), around: no(c.f.ccbg), low: no(c.f.a80) || 0, pics: i < 12 && c.z > -3 ? pictures(S, c) : null }));
   }
 
-  const api = { find, scene, patch, pictures, load, forest, network, score, might, judge, NAMES, around, val, PA, PG, LAYERS: LAY.length };
+  const api = { find, scene, patch, pictures, load, forest, network, score, might, wide, judge, NAMES, around, val, PA, PG, LAYERS: LAY.length };
   if (typeof module !== 'undefined') module.exports = api; else root.TOR = api;
 })(typeof self !== 'undefined' ? self : this);

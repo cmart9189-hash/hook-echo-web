@@ -31,6 +31,9 @@ export function moving(T) {
   const [L, s] = T[0], old = T.filter(([K]) => L.t - K.t <= 20 * MIN).pop(), dt = (L.t - old[0].t) / 1e3; if (dt < 200) return null; const { d, az } = inverse(old[1].lat, old[1].lon, s.lat, s.lon); return { to: az, ms: d / dt };
 }
 
+// The two highest scores along its track in the last minutes. One look counts for every 4 minutes of the clock: a live radar goes through its lowest tilt up to four times a scan, but the tests had one look at each scan, and out of more looks the highest ones are higher.
+const highest = (T, over, k) => { const now = T[0][0].t, had = new Set(); return T.filter(([L, s]) => { const q = Math.floor(L.t / (4 * MIN)); return now - L.t <= over && s[k] !== undefined && !had.has(q) && had.add(q); }).map(([, s]) => s[k]).sort((a, b) => b - a).slice(0, 2); };
+
 // How strong it would be if it is a tornado. The trees give every spot a score for that (might). What counts is the mean of the two strongest scans of the last half hour, and it says two things:
 // The wind: the highest one near the ground, as a radar truck next to the tornado would measure it, a short gust. The curve goes by 45 tornadoes that were measured like that and could be scored here, and by 77 more with their ratings (tools/tornado/wind.py). The natural logarithm of the miles per hour is wind[0] + wind[1] x + wind[2] x². spread: how far off it is, in the same measure. from: where the winds of EF0, 1, 2, 3, 4 and 5 begin.
 // The rating: what a survey of the damage would say (mid). It mostly comes out lower than the wind, above all in open country, where there is little to be damaged. Four curves (slope, at) make the odds of each rating, and mid is the one in the middle of them. In tests the real one was that one or the next, up or down, 94 times out of 100.
@@ -44,7 +47,7 @@ export function grade(x) {
   return { v, lo: five(Math.exp(m - s)), hi: five(Math.exp(m + s)), c: classOf(v), p: [1, ...up].map((p, i) => p - (up[i] || 0)), mid: EF.at.filter(k => EF.slope * x >= k).length };
 }
 export function strength(T) {
-  const now = T[0][0].t, m = T.filter(([L, s]) => now - L.t <= EF.over && s.might !== undefined).map(([, s]) => s.might).sort((a, b) => b - a).slice(0, 2); return m.length ? grade(m.reduce((a, b) => a + b) / m.length) : null;
+  const m = highest(T, EF.over, 'might'); return m.length ? grade(m.reduce((a, b) => a + b) / m.length) : null;
 }
 export const rating = g => `EF${g.c} · ${g.v} mph`, ratingSaid = g => `about ${g.v} mph, EF${g.c}`;
 const share = p => p < .005 ? '<1%' : Math.min(99, Math.round(p * 100)) + '%';
@@ -52,6 +55,19 @@ const share = p => p < .005 ? '<1%' : Math.min(99, Math.round(p * 100)) + '%';
 export const bars = (g, title, from) => `<h3 class="h">${title}: ${ratingSaid(g)}</h3><div class="meters ef" role="img" aria-label="${g.p.map((p, i) => `EF${i} ${share(p)}`).join(', ')}">${g.p.map((p, i) => `<div class="meter${Math.abs(i - g.c) > 1 ? ' faint' : ''}"><span>EF${i}<small>${EF.mph[i]} mph</small></span><i><u style="width:${Math.max(p * 100, .8)}%"></u></i><b class="num">${share(p)}</b></div>`).join('')}</div>
   <p class="small" style="margin:8px 0 6px">Half of such tornadoes have more than <b>${g.v} mph</b>, which is the wind of an EF${g.c}. 2 of 3 have their highest wind between <b>${g.lo} and ${g.hi} mph</b>. A survey of the damage would probably say ${g.mid > 2 ? 'EF3 or stronger' : 'about EF' + g.mid}${g.mid < Math.min(3, g.c) ? ', because ratings mostly come out lower than the wind' : ''}.</p>
   <p class="mute small">A rough guess of the highest wind near the ground, from ${from}. It goes by tornadoes that radar trucks have measured. Weak tornadoes kill too, so take cover from any of them.</p>`;
+
+// How wide it would be: the largest width of the path of its damage, as the official list would have it. More trees give every spot a score for that (wide). What counts is the mean of the two highest ones of the last 20 minutes. Three lines, a + b x, make of it the logarithm of the guess in the middle, and of the two ends of a range that holds 2 out of 3 (tools/tornado/size.py).
+export const SIZE = { over: 20 * MIN, mid: [-1.0633, 1.1728], lo: [-.5599, .8806], hi: [.436, 1.0693] };
+const even = v => { const s = v < 100 ? 10 : v < 500 ? 25 : v < 1000 ? 50 : 100; return Math.max(10, Math.round(v / s) * s); };      // no more exact than it is
+export function size(T) {
+  const m = highest(T, SIZE.over, 'wide'); if (!m.length) return null;
+  const x = m.reduce((a, b) => a + b) / m.length, at = ([a, b]) => even(Math.exp(a + b * x)); return { yards: at(SIZE.mid), lo: at(SIZE.lo), hi: at(SIZE.hi) };
+}
+const mi = y => +(y / 1760).toFixed(1), miles = y => `${mi(y)} mile${mi(y) > 1 ? 's' : ''}`; export const across = y => y < 880 ? `${y} yards` : miles(y);      // half a mile is 880 yards
+// The range in words, "200 yards to 1 mile", and short for the map, "200 yd–1 mi". One number alone would promise too much
+export const span = ({ lo, hi }) => hi < 880 ? `${lo} to ${hi} yards` : lo < 880 ? `${lo} yards to ${miles(hi)}` : `${mi(lo)} to ${miles(hi)}`, sized = ({ lo, hi }) => (hi < 880 ? `${lo}–${hi} yd` : lo < 880 ? `${lo} yd–${mi(hi)} mi` : `${mi(lo)}–${mi(hi)} mi`) + ' wide';
+// Beside something everybody knows: a football field is 100 yards long.
+export const fields = y => { const n = y / 100; return n < .4 ? 'less than half the length of a football field' : n < .65 ? 'half the length of a football field' : n < .85 ? 'three quarters of the length of a football field' : n < 1.2 ? 'the length of a football field' : `the length of ${n < 5 ? Math.round(n * 2) / 2 : Math.round(n)} football fields`; };
 
 const R = Math.round;
 export const percent = s => Math.min(99, Math.max(1, Math.floor(s.q * 100 + 1e-6)));            // never rounded up: 50% is red, 49% is not
