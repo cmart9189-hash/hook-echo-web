@@ -19,7 +19,8 @@ export const GB = navigator.deviceMemory || (navigator.maxTouchPoints > 1 ? 4 : 
 
 const lent = {};                                                  // what the address of the browser version asks for at the start. It is meant for this window alone, so it does not go into the memory that all windows share
 export const store = {
-  get(k, d) { if (k in lent) return lent[k]; try { const v = localStorage.getItem('he.' + k); return v === null ? d : JSON.parse(v) ?? d; } catch { return d; } },
+  get(k, d) { return k in lent ? lent[k] : this.kept(k, d); },
+  kept(k, d) { try { const v = localStorage.getItem('he.' + k); return v === null ? d : JSON.parse(v) ?? d; } catch { return d; } },
   lend(k, v) { lent[k] = v; },
   set(k, v) { delete lent[k]; try { localStorage.setItem('he.' + k, JSON.stringify(v)); return true; } catch { return false; } },      // false: private mode, or full
 };
@@ -39,10 +40,15 @@ const saved = store.get('settings', {}), usual = {
 export const settings = { ...usual, ...saved, layers: { ...usual.layers, ...saved.layers }, play: { ...usual.play, ...saved.play }, split: { ...usual.split, ...saved.split }, wind: { ...usual.wind, ...saved.wind }, tornado: { ...usual.tornado, ...saved.tornado }, odds: { ...usual.odds, ...saved.odds }, paths: { ...usual.paths, ...saved.paths }, metars: { ...usual.metars, ...saved.metars } };
 if (!/^(tor|hail|wind)$/.test(settings.odds.by)) settings.odds.by = usual.odds.by;
 // The browser version may be open in two windows. Only what was changed in this one is written, over what the other one has written meanwhile. base: the settings as this window last read or wrote them.
-const plain = x => !!x && typeof x === 'object' && !Array.isArray(x), same = (a, b) => JSON.stringify(a) === JSON.stringify(b); let base = structuredClone(settings);
-export const blend = (mine, was, now) => { const out = { ...now }; for (const k in mine) if (plain(mine[k]) && plain(now[k])) out[k] = blend(mine[k], was[k] || {}, now[k]); else if (!(k in now) || !same(mine[k], was[k])) out[k] = mine[k]; return out; };
-export const saveSettings = () => { const all = blend(settings, base, store.get('settings', {})); base = structuredClone(settings); return store.set('settings', all); };
-export const settled = () => { base = structuredClone(settings); };      // what a link asks for is no choice of its own: it is not written with the next one
+const plain = x => !!x && typeof x === 'object' && !Array.isArray(x), same = (a, b) => JSON.stringify(a) === JSON.stringify(b), copy = x => JSON.parse(JSON.stringify(x)); let base = copy(settings);
+export const blend = (mine, was, now) => {
+  const out = { ...now }; for (const k in mine) if (!plain(mine[k])) { if (!same(mine[k], was[k])) out[k] = mine[k]; } else { const x = blend(mine[k], was[k] || {}, plain(now[k]) ? now[k] : {}); if (k in now || Object.keys(x).length) out[k] = x; }
+  return out;                                                     // what nobody has changed yet is left out: it is the usual
+};
+export const saveSettings = () => { const all = blend(settings, base, store.kept('settings', {})); base = copy(settings); return store.set('settings', all); };
+// One part of something bigger. A fault in it is written to the log, and the rest goes on: a picture that cannot be drawn must never keep a warning from being told.
+export const safe = f => { try { return f(); } catch (e) { console.error(e); } };
+export const settled = () => { base = copy(settings); };      // what a link asks for is no choice of its own: it is not written with the next one
 
 // In the phone's app every request goes through /net/, which the Android side answers. That avoids cross-site
 // limits and lets one place handle caching and time-outs. In the browser version the page asks the services itself (web/js/reach.js).
@@ -67,7 +73,12 @@ export async function net(url, o = {}) {
 }
 
 // A file of the app itself. On the phone it is always there. In a browser the line may drop for a moment, or the server hand out an error instead.
-export async function file(name, as = 'json') { for (let n = 0; ; n++) try { const r = await fetch(name); if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`); return await r[as](); } catch (e) { if (!web || n > 2) throw e; await sleep(600 * 2 ** n); } }
+export async function file(name, as = 'json') {
+  for (let n = 0; ; n++) {
+    const ctl = new AbortController(), late = setTimeout(() => web && ctl.abort(new Error('No answer for ' + name)), n ? 1e4 : 2e4);      // a server that does not answer. Once the file is coming in, it may take its time
+    try { const r = await fetch(name, { signal: ctl.signal }); clearTimeout(late); if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`); return await r[as](); } catch (e) { clearTimeout(late); if (!web || n > 2) throw e; await sleep(600 * 2 ** n); }
+  }
+}
 
 const T = (o, z) => new Intl.DateTimeFormat('en-US', z ? { ...o, timeZone: 'UTC', hour12: false } : o);
 const times = () => ({

@@ -1,6 +1,6 @@
 // Hook Echo: start-up, the radar screen, and the glue between the screens.
 import { motion, fromStorms } from './wind.js';
-import { $, $$, esc, clamp, sleep, native, web, desk, say, store, settings, saveSettings, net, file, clock, dayClock, ago, isoUTC, csv, toast, asleep, metered, foot, hand, shows } from './util.js';
+import { $, $$, esc, clamp, sleep, native, web, desk, say, store, settings, saveSettings, net, file, clock, dayClock, ago, isoUTC, csv, toast, asleep, metered, foot, hand, shows, safe } from './util.js';
 import { tiles } from './pack.js';
 import { inverse, dest, circle, compass, height, MI, KT, FT, RAD } from './geo.js';
 import { HOME } from './home.js';
@@ -35,6 +35,9 @@ import { Archive } from './archive.js';
 const ML = window.maplibregl;
 const picked = store.get('pick', {}); if (picked.national && !picked.v) picked.national++;      // the precipitation type (2.3) took the second place on the national map
 export const S = { src: 'site', radar: 'site', pick: { national: 0, satellite: 0, ...picked, v: 2 }, playing: false, inspect: false };
+const keep = k => store.set('pick', { ...store.kept('pick', {}), [k]: S.pick[k], v: 2 });      // only the picture that was chosen: another window may have chosen one of the other kind
+let guest = false;                                                // what is on the screen came with a link. Until somebody moves the map on the radar tab or chooses another radar, the next start does not know of it
+const own = () => { if (!guest || look !== 'near') return; guest = false; if (engine.site && !engine.archive) store.set('site', engine.site); };
 export const ctx = { S, me: store.get('me', null), places: store.get('places', HOME ? [HOME] : []) };
 export const eyes = () => S.drive === 'phone' || S.drive === 'map';      // drive mode, and somebody looks at this page itself, not at a picture of it that is renewed now and then
 const home = () => ctx.me || ctx.places[0] || HOME || { lat: 39.5, lon: -98.35 };      // the last one: the middle of the country
@@ -90,8 +93,8 @@ class Raster {                                                    // a loop of p
   }
   // A tile of the newest picture is not made yet, somewhere the map has moved to since: look again which pictures are whole. Once for each picture.
   hole(url) {
-    const n = this.frames.length, f = this.frames[n - 1], it = this.it; if (n < 2 || S.playing || this.torn === f.t || !url.includes('/gibs.') || !url.startsWith(f.url.split('{')[0])) return;
-    this.torn = f.t; setTimeout(() => { if (this.it === it && !S.playing) this.load(it); }, 400);
+    const n = this.frames.length, f = this.frames[n - 1], it = this.it; if (n < 2 || S.playing || this.holed === f.t || !url.includes('/gibs.') || !url.startsWith(f.url.split('{')[0])) return;
+    this.holed = f.t; setTimeout(() => { if (this.it === it && !S.playing) this.load(it); }, 400);
   }
   add(i) {
     if (this.up.has(i) || !this.frames[i]) return; this.up.add(i); if (i !== this.frames.length - 1) this.near = true; const id = `r${this.gen}-${i}`;
@@ -294,7 +297,7 @@ function scrubTo(x) { const r = $('#scrub').getBoundingClientRect(), F = frames(
 export function setSource(src) {
   if (src === 'site' || src === 'national') { S.radar = src; if (S.src !== src && TABS[S.tab] && S.tab !== 'radar') return tab('radar'); }      // these two live on the radar tab
   const was = S.src, playing = S.playing; if (playing) play(false); if (src === 'satellite') first(); S.src = src;
-  overlay(); layer.on = src === 'site' && S.tab !== 'outlook'; modelLayer.on = src === 'model' && S.tab !== 'outlook'; hudStatus(src === 'site' && !engine.frames.length ? news : '');
+  overlay(); layer.on = src === 'site' && S.tab !== 'outlook'; modelLayer.on = src === 'model' && S.tab !== 'outlook'; hudStatus(src === 'site' ? news : '');
   if (was === 'model' && src !== 'model') models.drop();
   if (src === 'site' || src === 'model') raster.clear(); if (src === 'model') choose(); else if (src !== 'site') raster.load(item()); else { const f = engine.frame; layer.show(f && f.sweep, engine.drawn); if (was !== 'site' && !engine.frames.length) engine.open(engine.site, engine.archive); cells(); }      // show: scans went on coming in, and the product may have changed, while another map was open
   closer(); chips(); paint(); map.triggerRepaint(); if (!turning) split.sync(); if (playing && S.tab === 'radar' && was !== 'model' && was !== 'satellite') play(true); air(); requestAnimationFrame(deckHeight);
@@ -306,15 +309,15 @@ let far = 0; export function afar(on, past) {
   } else { raster.clear(); const f = engine.frame; layer.show(f && f.sweep, engine.drawn); } hudStatus(''); map.triggerRepaint();
 }
 export function setSite(id, { fly = true, at = null, stay = false, to = null, plain = false, whole = false } = {}) {      // stay: do not leave the tab that is open. to: where to look, if not at the radar. plain: with the usual loop. whole: with that or more
-  if (!at !== !engine.archive) closeSheet(); if (S.src !== 'site' && !stay) setSource('site');      // what the sheet tells is about another time
-  if (at && !engine.archive) S.before = { site: engine.site, ...here() }; if (!at) { S.before = null; if (!S.drive) store.set('site', id); } layer.show(null); ctx.site = id; const s = sites.find(q => q[0] === id); ov.setSites(map, sites.filter(q => q[0] === id || stood(q[0], at || Date.now())), id); if (!S.drive) ov.setRings(map, s[3], s[4]); cellsFor = tables = null; cellList = []; ctx.cellsAt = 0; S.motion = null; ov.setCells(map, []); opts();
+  if (guest && engine.site && id !== engine.site) guest = false; if (!at !== !engine.archive) closeSheet(); if (S.src !== 'site' && !stay) setSource('site');      // what the sheet tells is about another time
+  if (at && !engine.archive) S.before = { site: engine.site, ...here() }; if (!at) { S.before = null; if (!S.drive && !guest) store.set('site', id); } layer.show(null); ctx.site = id; const s = sites.find(q => q[0] === id); ov.setSites(map, sites.filter(q => q[0] === id || stood(q[0], at || Date.now())), id); if (!S.drive) ov.setRings(map, s[3], s[4]); cellsFor = tables = null; cellList = []; ctx.cellsAt = 0; S.motion = null; ov.setCells(map, []); opts();
   if (fly) map.flyTo({ center: to || [s[4], s[3]], zoom: to ? 7.8 : Math.max(6.4, Math.min(here().zoom, 8.5)), speed: 1.6 });
   engine.open(id, at, plain, whole); stretch = at ? engine.span : null; alerts.past(at, stretch || []); obs.past(at, s, stretch); overlay(); cells(); closer();
 }
 // The loop of a past storm got longer than what was asked for around it: the warnings, airports and tracked storms of the rest.
 let stretch = null; function reach() { const at = engine.archive; if (!at || !stretch) return; const [a, b] = engine.span; if (a >= stretch[0] && b <= stretch[1]) return; stretch = [Math.min(a, stretch[0]), Math.max(b, stretch[1])]; alerts.past(at, stretch); obs.past(at, engine.siteInfo(), stretch); obs.load(); cellsFor = null; cells(); }
 // Leaving a past storm goes back to the radar and view you came from.
-export function goLive() { const b = S.before; setSite(b ? b.site : engine.site, { fly: false }); if (b) map.flyTo({ center: b.center, zoom: b.zoom, speed: 2.2 }); }
+export function goLive() { const b = S.before; setSite(b ? b.site : engine.site, { fly: false }); if (b) map.flyTo({ center: b.center, zoom: b.zoom, speed: 2.2 }); else map.jumpTo(here()); }      // the second one moves nothing that is not moving already, but the view is kept together with its radar
 function closer() {                                               // panned away from this radar, or off the edge of a map: offer what sees this place
   const e = $('#hud-near'), c = map.getCenter(), cur = engine.siteInfo(); let to = null, text = '';
   if (S.src === 'site' && S.tab === 'radar' && !engine.archive && cur && map.getZoom() > 6) { const b = nearest(c.lat, c.lng), d = inverse(c.lat, c.lng, cur[3], cur[4]).d; if (b.s[0] !== cur[0] && d > b.d * 1.3 + 45e3 && b.d < 3e5) { to = ['site', b.s[0]]; text = `Closer radar: ${b.s[0]}, ${b.s[1]}`; } }
@@ -324,12 +327,13 @@ function closer() {                                               // panned away
 }
 function nearer() {                                               // the offer was taken
   const [what, id, west] = $('#hud-near').to || []; if (!what) return; $('#hud-near').hidden = true;
-  if (what === 'site') setSite(id, { fly: false }); if (what === 'model') choose(id); if (what === 'picture') picture(id, west);
+  if (what === 'site') { setSite(id, { fly: false }); map.jumpTo(here()); }      // the map stays, but the view is kept together with its radar
+  if (what === 'model') choose(id); if (what === 'picture') picture(id, west);
 }
 // Until somebody has chosen a picture: the first one, or where that does not reach (Alaska), GeoColor.
 function first() { const h = home(), c = { lng: h.lon, lat: h.lat }; if (!store.get('pick', null)) S.pick.satellite = !reaches(pictures[0], c) && reaches(pictures[1], c) ? 1 : 0; }
 function picture(i, s) {                                          // a satellite picture, and which satellite it comes from
-  if (s && s !== side()) { raster.clear(); store.set('side', s); } if (i !== undefined) { S.pick.satellite = i; store.set('pick', S.pick); } raster.load(item()); chips(); paint(); closer();
+  if (s && s !== side()) { raster.clear(); store.set('side', s); } if (i !== undefined) { S.pick.satellite = i; keep('satellite'); } raster.load(item()); chips(); paint(); closer();
 }
 // Two radars were moved. New Orleans: KLIX sent until November 27, 2023, and KHDC from March 23, 2024 on. Jackson, Mississippi: KJAN until April 2004, then KDGX. t: for which time.
 const MOVED = { KLIX: [0, Date.UTC(2023, 10, 27, 14)], KHDC: [Date.UTC(2024, 2, 23, 21, 30), 9e15], KJAN: [0, Date.UTC(2004, 3, 12, 7)], KDGX: [Date.UTC(2004, 3, 1, 16, 45), 9e15] }, stood = (id, t) => !MOVED[id] || t >= MOVED[id][0] && t <= MOVED[id][1];
@@ -392,7 +396,7 @@ function layersSheet() {
     <h3 class="h">Units and data</h3><div class="row"><span class="g"><b>Wind speed on the maps</b></span><div class="seg" style="width:150px">${['kt', 'mph'].map(u => `<button data-u="${u}" aria-pressed="${settings.radarWind === u}">${u}</button>`).join('')}</div></div>${sw('utc', settings.utc, 'Times in UTC', '')}${web ? sw('lite', settings.lite, 'Save data', 'Loads less by itself, for mobile data or a hotspot') : ''}
     <h3 class="h">Where it all comes from</h3><p class="mute small" style="padding-bottom:8px">Radar: NOAA NEXRAD Level II, by way of Unidata and Amazon's open data program. Warnings, forecasts and discussions: National Weather Service. Outlooks: Storm Prediction Center. National radar, storm tracks and reports: Iowa Environmental Mesonet. METARs: National Weather Service and Iowa Environmental Mesonet. The AI tornado ID learned from NEXRAD scans and from the Storm Prediction Center's tornado database. Storm odds: NOAA/CIMSS ProbSevere, by way of NOAA's open data program. Tornado paths: worked out by this app from the National Weather Service's warnings and NOAA's rotation tracks (MRMS). Archive of tornadoes: NOAA's Storm Prediction Center, and the Weather Service's damage surveys and reports by way of the Iowa Environmental Mesonet. Satellite: NOAA nowCOAST and NASA GIBS, from the GOES satellites. Precipitation type: worked out by this app from NOAA's HRRR, RAP and GFS models and from the radar. Forecast maps: HRRR, RRFS and GFS from NOAA's open data program; ECMWF and ECMWF AI (AIFS) contain modified ECMWF open data, © ECMWF, licensed CC BY 4.0. Lightning: NOAA nowCOAST. HRRR profiles: Open-Meteo. Map: Natural Earth, US Census, GeoNames, and up close © OpenStreetMap contributors, OpenMapTiles and OpenFreeMap. It is drawn by MapLibre.${say(" Hook Echo Map, the small app for the car, uses Google's Android libraries and the Kotlin library (Apache License 2.0).", '')}</p>`);
   b.onclick = e => {
-    const r = e.target.closest('[data-k]'), u = e.target.closest('[data-u]'), n = e.target.closest('[data-split]'); if (n) { split.set(+n.dataset.split); return $$('[data-split]', b).forEach(x => x.setAttribute('aria-pressed', x === n)); }
+    const r = e.target.closest('[data-k]'), u = e.target.closest('[data-u]'), n = e.target.closest('[data-split]'); if (n) return split.set(+n.dataset.split);
     if (r) { const on = r.getAttribute('aria-checked') !== 'true', k = r.dataset.k; r.setAttribute('aria-checked', on); if (k.startsWith('L.')) { settings.layers[k.slice(2)] = on; overlay(); refreshLayers(); } else { settings[k] = on; if (k === 'unfold') engine.redo(/^(VEL|ROT)$/, true); if (k === 'lite') meter(); opts(); paint(); } }
     if (e.target.closest('[data-x=wind]')) return flow.options(); if (e.target.closest('[data-x=playback]')) return playback.open(); if (e.target.closest('[data-x=metars]')) return obs.options(); if (e.target.closest('[data-x=tornado]')) return finder.open(); if (e.target.closest('[data-x=odds]')) return odds.open(); if (e.target.closest('[data-x=paths]')) return paths.open(); if (e.target.closest('[data-x=car]')) return carSheet();
     if (u) { settings.radarWind = u.dataset.u; $$('[data-u]', b).forEach(x => x.setAttribute('aria-pressed', x === u)); paint(); obs.tune(); }
@@ -490,9 +494,9 @@ export async function locate(quiet) {
   try {
     const ask = (fine, wait) => new Promise((ok, no) => navigator.geolocation.getCurrentPosition(ok, no, { enableHighAccuracy: fine, timeout: wait, maximumAge: quiet ? 6e5 : 3e4 }));
     const p = await ask(!quiet, 12000).catch(e => { if (e && e.code === 1) throw e; return ask(quiet, 25000); });      // the other kind of fix, in case this phone has only one
-    ctx.me = { lat: +p.coords.latitude.toFixed(4), lon: +p.coords.longitude.toFixed(4) }; store.set('me', ctx.me); ov.put(map, 'me', [ov.pt(ctx.me.lon, ctx.me.lat, {})]); syncNative();
+    ctx.me = { lat: +p.coords.latitude.toFixed(4), lon: +p.coords.longitude.toFixed(4) }; store.set('me', ctx.me); ov.put(map, 'me', [ov.pt(ctx.me.lon, ctx.me.lat, {})]); syncNative(); if (shows('forecast') && !forecast.place) forecast.page();
     if (S.src === 'satellite' && item().sides && raster.frames[0] && raster.frames[0].side !== side()) raster.load(item());                // the other satellite sees this place better
-    if (!quiet) { const n = nearest(ctx.me.lat, ctx.me.lon).s[0]; map.flyTo({ center: [ctx.me.lon, ctx.me.lat], zoom: Math.max(look === 'near' ? 8 : 6, here().zoom), speed: 1.8 }); if (n !== engine.site && S.src === 'site') setSite(n, { fly: false }); }
+    if (!quiet) { own(); const n = nearest(ctx.me.lat, ctx.me.lon).s[0]; map.flyTo({ center: [ctx.me.lon, ctx.me.lat], zoom: Math.max(look === 'near' ? 8 : 6, here().zoom), speed: 1.8 }); if (n !== engine.site && S.src === 'site') setSite(n, { fly: false }); }
     return ctx.me;
   } catch (e) { if (!quiet) toast(e && e.code === 1 ? say('Location is off for this app. You can turn it on in Android settings', 'Your browser does not tell this page where you are. You can allow it in its settings for this page') : 'Could not get a location fix'); return null; }
 }
@@ -505,14 +509,14 @@ function settle(me, first) {
 let had = JSON.stringify(ctx.places);
 export function savePlaces() {
   const old = JSON.parse(had), now = store.get('places', old), has = (L, p) => L.some(q => q.n === p.n && q.lat === p.lat && q.lon === p.lon), other = JSON.stringify(ctx.places) !== had;
-  ctx.places = [...ctx.places.filter(p => has(now, p) || !has(old, p)), ...now.filter(p => !has(old, p) && !has(ctx.places, p))]; had = JSON.stringify(ctx.places); const ok = store.set('places', ctx.places); spots(); syncNative();
+  ctx.places = [...ctx.places.filter(p => has(now, p) || !has(old, p)), ...now.filter(p => !has(old, p) && !has(ctx.places, p))]; const ok = store.set('places', ctx.places); if (ok) had = JSON.stringify(ctx.places); spots(); syncNative();
   if (!ok && web && other) setTimeout(() => toast('This browser keeps nothing for this page, so the places are gone when you close it', 6000), 3000);
 }
 const spots = () => ov.put(map, 'places', ctx.places.map(p => ov.pt(p.lon, p.lat, { n: p.n.split(',')[0] })));
 // Another window has changed the places, the own position or the alerts
 function adopt() {
   const L = store.get('places', ctx.places), me = store.get('me', ctx.me), moved = JSON.stringify(L) !== had; if (moved) { ctx.places = L; had = JSON.stringify(L); spots(); } if (me && (!ctx.me || me.lat !== ctx.me.lat || me.lon !== ctx.me.lon)) { ctx.me = me; ov.put(map, 'me', [ov.pt(me.lon, me.lat, {})]); }
-  syncNative(); if (moved) { alerts.refresh(); if (shows('forecast')) { forecast.place = null; forecast.page(); } }
+  syncNative(); if (window.onNative) window.onNative(); if (moved) { alerts.refresh(); forecast.listed(); }
 }
 export function syncNative() { const n = native || web && web.watch; if (n && n.setAlerts) n.setAlerts(JSON.stringify({ ...store.get('push', { on: false }), places: [...(ctx.me && store.get('push', {}).me !== false ? [{ n: 'your location', ...ctx.me }] : []), ...ctx.places] })); }
 export const deckHeight = () => { document.documentElement.style.setProperty('--deck', (desk() && S.tab === 'outlook' ? $('#odeck').offsetHeight : foot()) + 'px'); if (web) web.room(); if (split) split.fit(); };
@@ -530,7 +534,7 @@ function wire() {
     if (a === 'tilt-up' || a === 'tilt-down') tilt(a === 'tilt-up' ? 1 : -1);
   });
   $('#scrim').onclick = closeSheet;
-  $('#chips').onclick = e => { const b = e.target.closest('[data-p]'); if (!b) return; if (S.src === 'site') { if (b.dataset.p === 'TYPE' && engine.archive && engine.archive < engine.since) return toast(`What was falling is only known from ${clock(engine.since, 'date')} on`, 5000); split.choose(b.dataset.p); if (/^(SRV|VEL|ROT)$/.test(b.dataset.p)) cells(); air(); } else if (S.src === 'model') return choose(undefined, b.dataset.p); else { S.pick[S.src] = +b.dataset.p; store.set('pick', S.pick); raster.load(item()); closer(); } chips(); paint(); };
+  $('#chips').onclick = e => { const b = e.target.closest('[data-p]'); if (!b) return; if (S.src === 'site') { if (b.dataset.p === 'TYPE' && engine.archive && engine.archive < engine.since) return toast(`What was falling is only known from ${clock(engine.since, 'date')} on`, 5000); split.choose(b.dataset.p); if (/^(SRV|VEL|ROT)$/.test(b.dataset.p)) cells(); air(); } else if (S.src === 'model') return choose(undefined, b.dataset.p); else { S.pick[S.src] = +b.dataset.p; keep(S.src); raster.load(item()); closer(); } chips(); paint(); };
   $('#which').onclick = e => { const b = e.target.closest('[data-m]'); if (b) choose(b.dataset.m); };
   $('#play').onclick = () => play(); $('#now').onclick = () => { if (S.src === 'site' && engine.archive) return goLive(); play(false); goTo(S.src === 'model' ? soon() : frames().length - 1); };
   const sc = $('#scrub'); let down = false; sc.onpointerdown = e => { down = true; sc.setPointerCapture(e.pointerId); play(false); if (S.src === 'site') engine.history(); else if (S.src !== 'model') raster.all(); scrubTo(e.clientX); }; sc.onpointermove = e => down && scrubTo(e.clientX); sc.onpointerup = sc.onpointercancel = () => { down = false; };
@@ -538,7 +542,7 @@ function wire() {
   const sh = $('#sheet'), hd = $('#sheet > header'); let y0 = null; sh.addEventListener('click', e => { if (e.timeStamp - S.tapped < 500) { e.stopPropagation(); e.preventDefault(); } }, true);      // a second tap right after one on the map is meant to zoom in, not for the page that has just come up under the finger. By the time of the touches: a busy phone hands them on later
   hd.onpointerdown = e => { if (desk() || e.target.closest('button')) return; y0 = e.clientY; hd.setPointerCapture(e.pointerId); sh.style.transition = 'none'; }; hd.onpointermove = e => { if (y0 !== null) sh.style.transform = `translateY(${Math.max(0, e.clientY - y0)}px)`; }; hd.onpointerup = hd.onpointercancel = e => { if (y0 === null) return; const d = e.clientY - y0; y0 = null; sh.style.transition = sh.style.transform = ''; if (d > 80) closeSheet(); };
   addEventListener('resize', () => { deckHeight(); if (split) split.sync(true); paint(); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { meter(); alerts.refresh(); refreshLayers(); if (S.src === 'model') models.refresh(); else if (S.src !== 'site' && raster.it && Date.now() - raster.loadedAt > raster.it.every) raster.load(raster.it); paint(); air(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { meter(); alerts.refresh(); forecast.tend(); refreshLayers(); if (S.src === 'model') models.refresh(); else if (S.src !== 'site' && raster.it && Date.now() - raster.loadedAt > raster.it.every) raster.load(raster.it); paint(); air(); } });
   window.onBack = () => { const f = above(); if (f) f(); return !!f; };
   window.setInsets = (t, b) => { document.documentElement.style.setProperty('--top', t + 'px'); document.documentElement.style.setProperty('--bot', b + 'px'); deckHeight(); };
   window.openAlertId = id => { if (S.drive) return; if (id === 'list') closeSheet(); tab('alerts'); if (id !== 'list') alerts.openId(id); };      // from a notification
@@ -557,14 +561,20 @@ async function pack() {                                           // the offline
   ML.addProtocol('img', async (p, ctl) => { const mine = raster && !p.url.includes('lightning'), [url, how] = p.url.slice(6).split('#'), early = coming.get('https://' + url); try { let data = early && await early.then(b => b.buffer, () => null); if (!data) data = (await net('https://' + url, { as: 'buffer', cache: /default\/default|\?b=|&b=/.test(url) ? 300 : 7200, signal: ctl.signal, pulse: heardOf, timeout: web ? 20000 : 45000 })).buffer; if (!isPicture(data)) throw new Error('Not a picture'); if (how) data = await (how.startsWith('falls') ? fallTile(data, url, parseInt(how.slice(5))) : tint(data, url, how)); if (mine) raster.heard(true); return { data }; } catch (e) { if (mine && !ctl.signal.aborted) { raster.heard(false); raster.hole(p.url); } throw ctl.signal.aborted ? e : Object.assign(new Error(e.message), { status: 404 }); } });      // told this, the map library shows the next coarser picture in the empty square. It asks for that one itself
 }
 
-// Pieces of the map below the radar that did not come. The map library itself only asks again when somebody zooms. A piece is given up after three tries, until the connection comes back.
-const patched = new Map(), patch = () => { const M = map.style && map.style.tileManagers; if (M && navigator.onLine !== false) for (const k of ['base', 'world', 'ofm']) if (M[k]) for (const t of M[k]._inViewTiles.getAllTiles()) { const id = k + t.tileID.key, n = patched.get(id) || 0; if (t.state === 'errored' && n < 3) { patched.set(id, n + 1); M[k]._reloadTile(t.tileID.key, 'loading'); } } };
+// Pieces of the map below the radar that did not come, the streets among them. The map library itself only asks again when somebody zooms. Each piece in sight is asked for again, first soon and then every minute.
+const patched = new Map(), patch = () => {
+  const M = map.style && map.style.tileManagers, now = Date.now(); if (!M || navigator.onLine === false) return; if (map.getSource('ofm') && map.getZoom() > 8.6) addStreets(map);      // the list of the pieces may be missing as well
+  for (const k of ['base', 'world', 'ofm']) if (M[k]) for (const t of M[k]._inViewTiles.getAllTiles()) {
+    const id = k + t.tileID.key, p = patched.get(id) || { n: 0, t: 0 }; if (t.state === 'loaded') patched.delete(id); if (t.state !== 'errored' || now < p.t) continue;
+    patched.set(id, { n: p.n + 1, t: now + Math.min(6e4, 1e4 * 2 ** p.n) }); t.actor = null; M[k]._reloadTile(t.tileID.key, 'loading');      // without its worker a piece is loaded like the first time. Otherwise the library waits for an answer that nobody has asked for. As 'expired' it would count as there, and the coarser one that stands in for it would go
+  }
+};
 
 // What is on the screen, for the next start: when the page has to load itself again, or when the phone's screen is closed for the map in the car (Hover.leave).
 const leave = () => ({ drive: S.drive === 'phone' && !drive.demo, tab: S.tab, radar: S.radar, site: engine.site, at: engine.archive, before: S.before, t: models && models.at, near: look !== 'near' && views.near, left: Date.now(), ...here(), ...(going ? {} : { center: middle() }) });
 async function start() {
   wire(); tab('radar'); deckHeight();
-  [sites, ctx.towns] = await Promise.all([file('sites.json'), file('towns.json'), pack(), ...['500 24px "Barlow Condensed Medium"', '600 24px "Barlow Condensed SemiBold"', '500 13px "Barlow Condensed"'].map(f => document.fonts.load(f).catch(() => {}))]);      // without its own letters the app starts all the same
+  [sites, ctx.towns] = await Promise.all([file('sites.json'), file('towns.json'), pack(), ...['500 24px "Barlow Condensed Medium"', '600 24px "Barlow Condensed SemiBold"', '500 13px "Barlow Condensed"'].map(f => Promise.race([document.fonts.load(f).catch(() => {}), sleep(6000)]))]);      // without its own letters the app starts all the same
   ctx.sites = sites; engine = ctx.engine = new Engine(sites); if (web || native && native.isMetered) engine.metered = metered();
   const last = web && store.get('asked', false) === true && sites.find(s => s[0] === store.get('site', null)), h = !ctx.me && !ctx.places[0] && last ? { lat: last[3], lon: last[4] } : home(), known = !!(ctx.me || ctx.places[0] || HOME || last), view = store.get('view', null) || { c: [h.lon, h.lat], z: known ? 7.3 : 3.8 };
   map = ctx.map = new ML.Map({ container: 'map', style: style(), center: view.c, zoom: view.z, minZoom: 2.6, maxZoom: 15.5, attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false, renderWorldCopies: false, fadeDuration: 120, maxPitch: 0, refreshExpiredTiles: false, canvasContextAttributes: { contextType: 'webgl2', antialias: false, preserveDrawingBuffer: !!window.TEST }, pixelRatio: Math.min(devicePixelRatio || 1, 2.5) });
@@ -577,7 +587,7 @@ async function start() {
   map.on('click', tapMap); map.on('contextmenu', hold); map.on('move', () => { if (S.inspect) inspect(); if (!S.drive) odds.moved(); });
   let tm; map.on('touchstart', e => { clearTimeout(tm); odds.calm(); if (e.points.length === 1) tm = setTimeout(() => { held = true; hold(e); }, 620); }); for (const k of ['touchend', 'touchcancel', 'move']) map.on(k, () => clearTimeout(tm)); for (const k of ['touchend', 'touchcancel']) map.on(k, () => { if (held) setTimeout(() => { held = false; }, 350); });
   for (const k of ['dragstart', 'zoomstart']) map.on(k, e => { if (e.originalEvent) moved = true; });
-  map.on('moveend', () => { if (S.drive) return; going = null; const c = middle(); if (!engine.archive && look === 'near') store.set('view', { c: [+c.lng.toFixed(4), +c.lat.toFixed(4)], z: +map.getZoom().toFixed(2) }); if (map.getZoom() > 8.6 && navigator.onLine !== false) addStreets(map); $('#credit').hidden = map.getZoom() < 9.5 || !map.getSource('ofm'); alerts.moved(); obs.moved(); odds.moved(); paths.moved(); archive.moved(); closer(); });
+  map.on('moveend', e => { if (S.drive) return; going = null; if (e.originalEvent) own(); const c = middle(); if (!engine.archive && look === 'near' && !guest) store.set('view', { c: [+c.lng.toFixed(4), +c.lat.toFixed(4)], z: +map.getZoom().toFixed(2) }); if (map.getZoom() > 8.6 && navigator.onLine !== false) addStreets(map); $('#credit').hidden = map.getZoom() < 9.5 || !map.getSource('ofm'); alerts.moved(); obs.moved(); odds.moved(); paths.moved(); archive.moved(); closer(); });
   layer.falls = s => falls.at(zoneOf(s.lat, s.lon), s.start); falls.addEventListener('change', () => { map.triggerRepaint(); if (typed()) paint(); else if (wide() && dim.size) { if ([...dim].some(t => falls.state(US, t) === 'here')) raster.load(raster.it); else paint(); } }); falls.addEventListener('free', e => layer.drop(e.detail)); $('#legend').onclick = () => kinds() && fallSheet();
   engine.addEventListener('frame', () => { const f = engine.frame; if (S.src === 'site' || S.drive) layer.show(f && f.sweep, engine.drawn); then(); finder.scan(); paint(); if (S.drive) drive.think(); if (S.src === 'site') flow.later(0); slice.follow(); });
   engine.addEventListener('span', reach); $('#many').onclick = () => playback.open();
@@ -589,14 +599,25 @@ async function start() {
   models.addEventListener('frame', () => { const s = models.shown; if (S.src !== 'model') return; if (!models.ready(models.i)) flow.halt(); modelLayer.show(s && s.pic, s && s.field); map.triggerRepaint(); paint(); if (!S.playing) closer(); flow.later(S.playing ? 0 : models.metered ? 900 : 350); });
   models.addEventListener('frames', () => { if (S.src === 'model') { chips(); paint(); } }); models.addEventListener('status', e => { models.fail = !!e.detail.fail; models.wait = !!e.detail.text; fade(); if (S.src === 'model') { hudStatus(e.detail.text, e.detail.frac); hud(); } }); models.addEventListener('free', e => e.detail && modelLayer.free(e.detail));
   chips(); await engine.start();
-  const saved = store.get('site', null), id = saved && sites.some(s => s[0] === saved) ? saved : nearest(h.lat, h.lon).s[0]; let back = null; try { back = JSON.parse(sessionStorage.getItem('back')); sessionStorage.removeItem('back'); } catch { /* none */ } const q = new URLSearchParams(location.search), car = q.get('car'); if (!car) { back = back || store.get('back', null); store.set('back', null); if (back && Date.now() - back.left > 3 * 36e5) back = null; if (web) back = back || web.back({ S, sites, pictures, national: SOURCES.national.items, outlook, engine }); if (!known && !back) S.radar = 'national'; }
-  setSite(back && back.site || id, { fly: false, at: back && back.at }); if (back) S.before = back.before;
+  const saved = store.get('site', null), id = saved && sites.some(s => s[0] === saved) ? saved : nearest(h.lat, h.lon).s[0]; let back = null; try { back = JSON.parse(sessionStorage.getItem('back')); sessionStorage.removeItem('back'); } catch { /* none */ } const q = new URLSearchParams(location.search), car = q.get('car'); if (!car) { back = back || store.get('back', null); store.set('back', null); if (back && Date.now() - back.left > 3 * 36e5) back = null; const link = !!web && !back && !!(back = web.back({ S, sites, pictures, national: SOURCES.national.items, outlook, engine })); if (web) guest = web.guest(link); if (!known && !back) S.radar = 'national'; }
+  setSite(back && back.site || id, { fly: false, at: back && back.at }); if (back) S.before = back.before || (back.at && !guest ? { site: id, center: { lng: view.c[0], lat: view.c[1] }, zoom: view.z } : null);      // a page of the browser version that was loaded again during a past storm: back to live goes home
   alerts.refresh(); refreshLayers(); syncNative();
   if (back) { S.radar = back.radar; models.at = back.t; models.chosen = Date.now(); } tab('radar'); if (back && back.tab !== 'radar') tab(back.tab); if (back && back.near) views.near = back.near; if (back) map.jumpTo({ center: back.center, zoom: back.zoom }); document.body.classList.add('ready'); window.HE = { S, ctx, engine, layer, map, paint, setSource, setSite, tab, play, goTo, raster, models, modelLayer, flow, drive, obs, finder, odds, paths, archive, split, choose, here, useCells, useReports, setInspect, leave: () => store.set('back', leave()) };
-  if (native && native.ready) native.ready(); if (web) web.begin({ S, ctx, split, above, map, engine, models, raster, outlook, flow, slice, tab, play, goTo, setSite, setSource, setInspect, sheet, closeSheet, paint, hud, chips, adopt, inspect, read, find, valueAt, falling, nearest, locate, settle, savePlaces, leave, deckHeight, tilt, choose, picture, meter, use, pictures, national: SOURCES.national.items, known, saved, id, back }); else if (!store.get('asked', false)) { store.set('asked', true); locate(true).then(me => me && !saved && settle(me, id)); } else locate(true);
+  if (native && native.ready) native.ready(); if (web) web.begin({ S, ctx, split, above, map, engine, models, raster, outlook, flow, slice, tab, play, goTo, setSite, setSource, setInspect, sheet, closeSheet, paint, hud, chips, adopt, side, inspect, read, find, valueAt, falling, nearest, locate, settle, own, guest: () => guest, savePlaces, leave, deckHeight, tilt, choose, picture, meter, use, pictures, national: SOURCES.national.items, known, saved, id, back }); else if (!store.get('asked', false)) { store.set('asked', true); locate(true).then(me => me && !saved && settle(me, id)); } else locate(true);
   if (car) { drive[q.get('try') ? 'tryOut' : 'start'](car); if (q.get('z')) drive.press('z' + q.get('z')); history.replaceState(null, '', '?car=' + car); }      // the storm radio and the map in the car open the same page. If it has to load itself again, the rest of the address does not hold any more
   else if (window.HookDrive && HookDrive.small) { if (back && back.drive || HookDrive.small() === true) drive.start(); else HookDrive.awake(false); }      // the small window belongs to drive mode, also when the page had to start again in it
-  ctx.retry = () => { patched.clear(); patch(); engine.heal(); split.mend(); odds.mend(); paths.mend(); alerts.refresh(); refreshLayers(); again(true); if (alerts.wake) alerts.wake(); };
-  let n = 0; for (;;) { await sleep(5000); if (asleep()) continue; n++; if (n % 3 === 0) { engine.heal(); patch(); } if (S.drive) { if (n % 6 === 0) alerts.refresh(); if (n % 18 === 0) cells(); if (n % 4 === 0 && !engine.frames.length && /try again|offline/.test(news) && navigator.onLine !== false) engine.open(engine.site, engine.archive); if (S.src === 'national') drive.renew(n % 4 === 0); continue; } hud(); if (n % 3 === 0) { split.mend(); obs.load(); odds.scan(); paths.scan(); for (const e of $$('#sheet.on [data-at]')) e.textContent = left(+e.dataset.at); } if (n % 12 === 0 || n % 4 === 0 && (alerts.err || alerts.blind)) alerts.refresh(); if (n % 36 === 0) refreshLayers(); if (n % 60 === 0 && settings.layers.lightning) lightning(true); if (S.src === 'model') { if (n % 24 === 0) models.refresh(); } else if (S.src !== 'site') { if (raster.it && !S.playing && Date.now() - raster.loadedAt > raster.it.every) raster.load(raster.it); if (n % 4 === 0) if (raster.fail) raster.load(item()); else raster.mend(); } if (n % 4 === 0 && S.src === 'site' && !engine.frames.length && /try again|offline/.test(news) && navigator.onLine !== false) again(true); if (n % 4 === 0 && S.tab === 'outlook' && outlook.A === null) outlook.load(); }
+  ctx.retry = () => { patched.clear(); patch(); engine.heal(); split.mend(); odds.mend(); paths.mend(); alerts.refresh(); forecast.tend(); refreshLayers(); again(true); if (alerts.wake) alerts.wake(); };
+  // Every five seconds. Each part stands for itself, so a fault in one does not stop the others, and the warnings come first.
+  let n = 0; const each = (k, ...L) => { if (n % k === 0) for (const f of L) safe(f); }, dead = () => !engine.frames.length && /try again|offline/.test(news) && navigator.onLine !== false;
+  for (;;) {
+    await sleep(5000); if (asleep()) continue; n++;
+    each(S.drive ? 6 : alerts.err || alerts.blind ? 4 : 12, () => alerts.refresh()); each(3, () => engine.heal(), patch);
+    if (S.drive) { each(18, () => cells()); each(4, () => dead() && engine.open(engine.site, engine.archive)); each(1, () => S.src === 'national' && drive.renew(n % 4 === 0)); continue; }
+    each(1, hud); each(3, () => split.mend(), () => obs.load(), () => odds.scan(), () => paths.scan(), () => { for (const e of $$('#sheet.on [data-at]')) e.textContent = left(+e.dataset.at); });
+    if (n % 12 === 6) safe(() => forecast.tend()); each(36, () => refreshLayers()); each(60, () => settings.layers.lightning && lightning(true));
+    if (S.src === 'model') each(24, () => models.refresh()); else if (S.src === 'site') each(4, () => dead() && again(true));
+    else { each(1, () => raster.it && !S.playing && Date.now() - raster.loadedAt > raster.it.every && raster.load(raster.it)); each(4, () => raster.fail ? raster.load(item()) : raster.mend()); }
+    each(4, () => S.tab === 'outlook' && outlook.A === null && outlook.load());
+  }
 }
 start().catch(e => { console.error(e); if (web) web.failed(e); else hudStatus('Something went wrong starting up: ' + e.message); });

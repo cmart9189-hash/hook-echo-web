@@ -84,7 +84,7 @@ export function begin(api) {
   m.on('moveend', () => { if (!m.isMoving()) trip = null; later(); }); m.on('movestart', later); for (const k of ['mousedown', 'touchstart']) m.on(k, e => { press = { t: performance.now(), at: e.lngLat }; });
   m.on('mousemove', e => { at = e.point; later(); }); m.getCanvasContainer().addEventListener('mouseleave', () => { at = null; $('#tip').hidden = true; if (A.split.on) A.split.mark(null); if (!A.S.inspect) $('#bar-mark').hidden = true; });
   wide.addEventListener('change', turn); const R = new ResizeObserver(() => { if (wide.matches) A.deckHeight(); }); R.observe($('#deck')); R.observe($('#odeck')); new ResizeObserver(() => A.paint()).observe($('#bar'));
-  document.addEventListener('click', e => { const b = e.target.closest('button'), k = b && b.dataset.act; if (k === 'zoom-in') m.zoomIn(); if (k === 'zoom-out') m.zoomOut(); if (k === 'side-close') close(); if (e.detail && b && (wide.matches || mouse.matches)) b.blur(); });      // after a click with the mouse the space bar is for the loop again, not for that button
+  document.addEventListener('click', e => { const b = e.target.closest('button'), k = b && b.dataset.act; if (k === 'zoom-in') m.zoomIn({}, { originalEvent: e }); if (k === 'zoom-out') m.zoomOut({}, { originalEvent: e }); if (k === 'side-close') close(); if (e.detail && b && (wide.matches || mouse.matches)) b.blur(); });      // after a click with the mouse the space bar is for the loop again, not for that button
   turn();
 }
 let deep = 0;                                                     // one flight is often made of others: fitBounds asks for a flyTo

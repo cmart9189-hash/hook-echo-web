@@ -23,10 +23,10 @@ function key(e) {
   if (write || S.drive) return; const F = S.src === 'site' ? engine : S.src === 'model' ? models : raster, on = MAPS.test(S.tab), way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[k], own = t.closest('button,a,summary');
   if (way) {
     if (t.matches('[type=range]') || t.closest('#scrub') && way[0] && !e.shiftKey) return; const list = t.closest('.page,#sheet-b'), strip = t.closest('.scroll'); if (list && way[1] && !e.shiftKey || strip && way[0] && !e.shiftKey && strip.scrollWidth > strip.clientWidth + 1) return; e.preventDefault();
-    if (e.shiftKey) return map.panBy([way[0] * 160, way[1] * 160], { duration: 220 }); if (!on) return; if (way[1]) { if (S.src === 'site') A.tilt(-way[1]); return; } const n = F.frames.length; if (n < 2) return; A.play(false); if (S.src === 'site') engine.history(); return A.goTo(clamp(F.i + way[0], 0, n - 1));
+    if (e.shiftKey) return map.panBy([way[0] * 160, way[1] * 160], { duration: 220 }, { originalEvent: e }); if (!on) return; if (way[1]) { if (S.src === 'site') A.tilt(-way[1]); return; } const n = F.frames.length; if (n < 2) return; A.play(false); if (S.src === 'site') engine.history(); return A.goTo(clamp(F.i + way[0], 0, n - 1));
   }
   if (k === ' ') { if (own || !on) return; e.preventDefault(); return e.repeat || A.play(); } if (e.repeat && !/^[+=-]$/.test(k)) return;
-  if (k === '+' || k === '=') return map.zoomIn(); if (k === '-' || k === '_') return map.zoomOut(); if (k === '/') { e.preventDefault(); return pages.search(); } if (k === '?') return pages.help();
+  if (k === '+' || k === '=') return map.zoomIn({}, { originalEvent: e }); if (k === '-' || k === '_') return map.zoomOut({}, { originalEvent: e }); if (k === '/') { e.preventDefault(); return pages.search(); } if (k === '?') return pages.help();
   if (/^[1-9]$/.test(k)) { const b = $$('#chips [data-p]')[k - 1]; if (on && b) b.click(); return; } const c = k.toLowerCase(); if (TAB[c]) return desk.toggle(TAB[c]) || A.tab(TAB[c]);
   if (c === 'n') return on && press('#now'); if (c === 'v') return desk.setReads(!desk.reads()); if (DO[c]) press(`#side [data-act=${DO[c]}]`);
 }

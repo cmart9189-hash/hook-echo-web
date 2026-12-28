@@ -116,6 +116,11 @@ class Vol {
   // The cut that answers a request. elev null = lowest. pick: 'first' or 'last' when a tilt is scanned more than once.
   // all: the whole scan is there. As long as it is not, a tilt further off than its usual error only counts once the dish has gone on to higher ones: before that a nearer one may still come.
   choose(m, elev, pick, partial, at, loose, all = true) {
+    const c = this.fits(m, elev, partial, loose, all); if (!c) return null;
+    if (pick === 'near') return c.reduce((a, b) => Math.abs(b.t - at) < Math.abs(a.t - at) ? b : a);   // same moment, other product
+    return pick === 'last' ? c[c.length - 1] : c[0];
+  }
+  fits(m, elev, partial, loose, all) {                            // all of them that do
     const key = m === 'REF' || m === 'TYPE' ? 'REF' : m === 'RHO' ? 'RHO' : m === 'ZDR' ? 'ZDR' : 'VEL';
     let c = this.list().filter(x => x.has.includes(key) && (x.done || partial));
     if (!c.length) return null;
@@ -123,8 +128,7 @@ class Vol {
     if (near > (loose ? 1 : 0.35) || near > .15 && !all && !this.list().some(x => x.count > 40 && x.elev > want + .15)) return null;                  // loose: a scan with only a few tilts, the nearest one will do
     c = c.filter(x => Math.abs(x.elev - want) <= near + 0.12);
     if (key === 'REF') { const s = c.filter(x => !x.has.includes('VEL')); if (s.length) c = s; }   // long-range cut
-    if (pick === 'near') return c.reduce((a, b) => Math.abs(b.t - at) < Math.abs(a.t - at) ? b : a);   // same moment, other product
-    return pick === 'last' ? c[c.length - 1] : c[0];
+    return c;
   }
 
   // Radars measure correlation and ZDR since 2011 to 2013. A finished long-range cut without them says that the whole scan has none, and the rest of the file need not come.
@@ -154,7 +158,7 @@ class Vol {
     }
     if (!d) return { need: true, elevs: this.elevs(partial) };
     if ((m === 'RHO' || m === 'ZDR') && s.m.REF && floor > -30) hush(d, s.m.REF, s.n, floor);
-    return { num: s.num, elev: s.elev, start: s.start, end: s.end, n: s.n, nyq: s.nyq, done: c.done, count: s.count, seen: s.seen, d, info: { ...this.info }, elevs: this.elevs(partial), far: this.far(nums) };
+    return { num: s.num, elev: s.elev, start: s.start, end: s.end, n: s.n, nyq: s.nyq, done: c.done, count: s.count, seen: s.seen, d, info: { ...this.info }, elevs: this.elevs(partial), far: this.far(nums), runs: pick === 'first' ? [] : (this.fits(m, elev, false, loose, all) || []).filter(x => x.num !== c.num).map(x => x.t) };      // runs: when else the dish was at this tilt in the same scan
   }
 
   // The lowest tilt with its wind, for the tornado finder. The echo and the correlation come from the long-range cut that goes with it.

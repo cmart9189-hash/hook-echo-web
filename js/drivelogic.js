@@ -47,7 +47,7 @@ const title = a => a.rank >= 100 ? 'Tornado emergency' : a.event === 'Tornado Wa
 // way: with directions on, where the car will be, as [lon, lat, seconds from now, metres from here]. Without them it is taken to go straight on.
 export function look({ now, pos, v = 0, course = null, warnings = [], mine = [], cells = [], drift = null, echo = null, age = 0, inside = [], way = null }) {
   const F = [], soon = now + 60 * MIN, go = way ? true : v >= 4 && course !== null, along = way && track(way, pos), cw = way ? along.pace : go ? [v * Math.sin(course * RAD), v * Math.cos(course * RAD)] : [0, 0], had = new Set();
-  for (const a of warnings) {
+  for (const a of warnings) try {                                  // one that cannot be measured must not take the others with it
     if (!a.geom || a.end <= now || !POLY.test(a.event)) continue; const key = a.key || a.id, g = grave(a), { d, az } = near(pos.lat, pos.lon, a.geom), f = { key, a, d, az, now, rank: a.rank, end: a.end };
     if (d === 0 || d < MI && inside.includes(key)) { had.add(key); F.push({ ...f, kind: 'here', level: g ? 3 : 2 }); continue; }
     let hits = 0, first = 1e9, run = 0;
@@ -56,7 +56,7 @@ export function look({ now, pos, v = 0, course = null, warnings = [], mine = [],
     if (!way && go && d < v * 2400) for (const turn of [0, -8, 8, -16, 16]) for (let t = 30; t <= 2400; t += 30) { const p = dest(pos.lat, pos.lon, course + turn, v * t); if (inPoly(p[0], p[1], a.geom)) { hits++; first = Math.min(first, t); break; } }
     if (hits > 1 && now + first * 1000 < a.end + 5 * MIN) F.push({ ...f, kind: 'ahead', way: !!way, d: way ? run : v * first, t: now + first * 1000, level: g ? first < 2400 ? 3 : 2 : first < 1500 ? 2 : 1 });
     else if (d < (g ? 40 : 20) * MI) F.push({ ...f, kind: 'near', level: g ? d < 15 * MI ? 2 : 1 : d < 8 * MI ? 1 : 0 });
-  }
+  } catch (e) { console.error(e); }
   for (const a of mine) { const key = a.key || a.id; if (a.end <= now || a.from > soon || had.has(key)) continue; had.add(key);      // what begins tomorrow is not for the road today
     const p = POLY.test(a.event); F.push({ key, a, d: 0, az: 0, now, from: a.from > now ? a.from : 0, rank: a.rank, end: a.end, kind: p ? 'here' : 'area', level: p ? grave(a) ? 3 : 2 : /Warning|Watch/.test(a.event) ? 1 : 0 }); }
 

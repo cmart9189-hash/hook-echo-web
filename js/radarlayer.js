@@ -123,7 +123,7 @@ export class RadarLayer {
     for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b); return t;
   }
   drop(m) { const t = this.maps.get(m); if (t) { this.gl.deleteTexture(t); this.maps.delete(m); } }
-  free(sweep) { const t = sweep && this.tex.get(sweep.d); if (t) { this.gl.deleteTexture(t.t); this.tex.delete(sweep.d); } }
+  free(sweep) { const t = sweep && this.tex.get(sweep.d); if (t) { this.gl.deleteTexture(t.t); this.tex.delete(sweep.d); } if (sweep && this.cur && this.cur.s === sweep) this.cur = null; }      // drawn once more, it would come back here for good
 
   texture(s) {
     const gl = this.gl, d = s.d; let e = this.tex.get(d);

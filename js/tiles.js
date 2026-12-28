@@ -7,7 +7,8 @@ const got = new Map(); let there = null;                          // the pieces 
 const line = () => new Promise(ok => addEventListener('online', ok, { once: true })), beat = { t: 0 };      // beat: the last byte of any piece
 const file = async (name, as) => {
   for (let k = 0; ; k++) {                                        // a dropped line: again, a little later each time. The map library itself would leave a hole
-    if (navigator.onLine === false) { await line(); k = 0; } try { return await net('tiles/' + name, { as, pulse: beat, by: (u, o, signal) => fetch(u, { signal }) }); } catch (e) { if (k > 7 || /HTTP [34]/.test(e.message)) throw e; } await sleep(Math.min(15000, 500 * 2 ** k));
+    try { return await net('tiles/' + name, { as, pulse: beat, by: (u, o, signal) => fetch(u, { signal }) }); } catch (e) { if (navigator.onLine === false) { await line(); k = -1; continue; } if (k > 7 || /HTTP [34]/.test(e.message)) throw e; }      // without a connection too, for this device may have the piece (sw.js)
+    await sleep(Math.min(15000, 500 * 2 ** k));
   }
 };
 // The app starts when the map is there. On a slow line, or without one, not all of its pieces are: then it starts without them, and they come in later.

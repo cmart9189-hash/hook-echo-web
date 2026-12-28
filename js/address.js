@@ -6,13 +6,15 @@ import { PRODUCTS } from './palettes.js';
 
 const given = new URLSearchParams(location.hash.slice(1)), TAB = /^(radar|satellite|models|outlook)$/, PAGE = /^(alerts|forecast)$/, slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-'), num = x => x === null || x === '' ? NaN : +x;
 export const page = [given.get('page'), given.get('tab')].find(x => PAGE.test(x || '')) || '';      // the page beside the map
-let A = null, was = '', due = 0, last = 0;
+let A = null, was = '', whose = null, due = 0, last = 0;
 
 // Before the app itself starts: what it reads from its own memory at the start
 {
   const p = given.get('show'), m = given.get('model'), f = given.get('map'); if (PRODUCTS.some(x => x.id === p)) store.lend('product', p); if (m) store.lend('model', { m, f: f || 'refc' });
   if (given.has('tab')) { const L = (given.get('split') || '').split(',').filter(id => PRODUCTS.some(x => x.id === id)).slice(0, 3), Q = settings.split; settings.split = { ...Q, n: [1, 2, 4, 4][L.length], more: [...L, ...Q.more.slice(L.length)] }; settled(); }      // a link without it was made with one map on the screen
 }
+// Did the view come with a link? A reload is none: the entries that this page writes carry a mark (he), and whether the view in them was somebody's own by then.
+export const guest = link => { const s = history.state; return s && s.he ? s.own === 0 : link; };
 // What the address asks for, in the form of leave() in app.js. null: nothing.
 const place = k => { const [lat, lon, zoom] = (given.get(k) || '').split(',').map(num); return lat >= -85 && lat <= 85 && lon >= -180 && lon <= 180 ? { center: { lat, lng: lon }, zoom: zoom > 0 ? clamp(zoom, 2.6, 15.5) : 7 } : null; };
 export function back({ S, sites, pictures, national, outlook, engine }) {
@@ -32,12 +34,12 @@ function text(now) {
   const { S, map, engine, models, outlook, pictures, national } = A, q = [], tab = PAGE.test(S.tab) ? S.last || 'radar' : S.tab, put = (k, v) => q.push(k + '=' + v), page = document.body.dataset.beside || PAGE.test(S.tab) && S.tab, at = (c, z) => `${spot(c, z)},${+z.toFixed(1)}`, near = A.leave().near;
   put('tab', tab); if (page) put('page', page);
   if (S.radar === 'national') { put('radar', 'national'); if (tab === 'radar') put('picture', slug((national[S.pick.national] || national[0]).n)); } else if (engine.site) { put('site', engine.site); put('show', engine.product); if (engine.elev !== null) put('tilt', engine.elev.toFixed(1)); if (engine.archive) times(put, engine, now); }
-  if (tab === 'satellite') { const p = pictures[S.pick.satellite]; if (p) { put('picture', slug(p.n)); if (p.sides) put('from', store.get('side', 'east')); } } if (tab === 'models' && models.model) { put('model', models.model); put('map', models.field); if (models.at) put('hour', iso(models.at)); } if (tab === 'outlook') { put('day', outlook.day); put('risk', outlook.haz); }
+  if (tab === 'satellite') { const p = pictures[S.pick.satellite]; if (p) { put('picture', slug(p.n)); if (p.sides) put('from', A.side()); } } if (tab === 'models' && models.model) { put('model', models.model); put('map', models.field); if (models.at) put('hour', iso(models.at)); } if (tab === 'outlook') { put('day', outlook.day); put('risk', outlook.haz); }
   put('at', at(web.middle(), map.getZoom())); if (near && near.center) put('near', at(near.center, near.zoom)); A.split.more(put); return '#' + q.join('&');
 }
 export function write(now) {
   if (!A || A.S.drive || A.map.isMoving() && !now) return; const wait = last + 1000 - performance.now(); if (wait > 0 && !now) { if (!due) due = setTimeout(() => { due = 0; write(); }, wait); return; }
-  last = performance.now(); const t = text(now); if (t === was) return; was = t; try { history.replaceState({ ...history.state, he: 1 }, '', t); } catch { /* the browser has had enough of it for a while */ }
+  last = performance.now(); const t = text(now), own = A.guest() ? 0 : 1; if (t === was && own === whose) return; was = t; whose = own; try { history.replaceState({ ...history.state, he: 1, own }, '', t); } catch { /* the browser has had enough of it for a while */ }
 }
 export async function share() {
   write(true); const url = location.href, what = (A.engine.archive && A.S.src === 'site' ? 'this moment' : 'this view, with the newest data') + (shows('forecast') ? '. The forecast there is the one for their own place' : '');
@@ -49,7 +51,7 @@ export async function share() {
 // skip entries that come up without a touch, so it is only made after one. When something is closed in another way, the entry goes as well.
 let extra = !!(history.state && history.state.up), quiet = false;
 function guard() {
-  const up = !desk() && !!A.above(); if (up === extra || quiet) return; extra = up; if (up) { try { history.pushState({ he: 1, up: 1 }, '', location.href); } catch { extra = false; } } else { quiet = true; history.back(); }
+  const up = !desk() && !!A.above(); if (up === extra || quiet) return; extra = up; if (up) { try { history.pushState({ ...history.state, he: 1, up: 1 }, '', location.href); } catch { extra = false; } } else { quiet = true; history.back(); }
 }
 function popped() {
   if (quiet) quiet = false; else if (extra) { extra = false; if (!desk()) window.onBack(); } else if (was && location.hash !== was) return location.reload();      // back to another link that was open in this tab before

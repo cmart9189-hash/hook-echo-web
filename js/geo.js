@@ -37,6 +37,12 @@ export function inPoly(x, y, g) {                                  // GeoJSON po
   }
   return false;
 }
+// What can be measured of an outline: rings with points in them, each of two numbers. null: nothing. Everything that works with outlines would stop at one without points.
+const ring = r => Array.isArray(r) && r.length > 2 && r.every(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])), rings = c => Array.isArray(c) && ring(c[0]) ? c.filter(ring) : null, sound = (L, f) => (Array.isArray(L) ? L : []).map(f).filter(Boolean);
+export function outline(g) {
+  const t = g && g.type, c = t === 'Polygon' ? rings(g.coordinates) : t === 'MultiPolygon' ? sound(g.coordinates, rings) : t === 'GeometryCollection' ? sound(g.geometries, outline) : null;
+  return c && c.length ? { type: t, [t === 'GeometryCollection' ? 'geometries' : 'coordinates']: c } : null;
+}
 export function bounds(g) {
   let a = 180, b = 90, c = -180, d = -90;
   const w = q => typeof q[0] === 'number' ? (a = Math.min(a, q[0]), c = Math.max(c, q[0]), b = Math.min(b, q[1]), d = Math.max(d, q[1])) : q.forEach(w);

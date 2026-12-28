@@ -1,7 +1,7 @@
 // The split screen: up to four maps of the same scan side by side, each with another measurement. They move as one, and the value under the pointer stands in all of them.
 // There is only one map from the library. It draws itself once for every measurement, and all of those pictures but the last are copied onto canvases of their own. So the maps cannot
 // drift apart, and nothing is loaded or kept twice. What fingers and the mouse do on the others is handed to that one map, as if it had happened there.
-import { $, settings, saveSettings, store, desk, web, foot, toast, clock, clamp } from './util.js';
+import { $, $$, settings, saveSettings, store, desk, web, foot, toast, clock, clamp } from './util.js';
 import { S, ctx, cells, chips, paint, valueAt, falling, fallSheet, colorKey, deckHeight } from './app.js';
 import { PRODUCTS, product, show } from './palettes.js';
 import { spot } from './ptype.js';
@@ -50,7 +50,7 @@ export class Split {
   // Something that decides how many maps there are may have changed: a setting, the source, drive mode, the size of the window.
   // keep: the zoom stays as it is, because somebody else has set it or is about to. Otherwise the maps show about as much as was in sight before.
   sync(keep) {
-    if (this.solo && this.on && this.now) { this.lent = this.now; this.swap(this.now); } const n = this.want(), m = this.map, B = document.body; put(this.b, 'aria-pressed', n > 1); put(this.b.querySelector('use'), 'href', this.most > 2 ? '#i-split' : '#i-split2'); if (n === this.n) return this.fit();
+    if (this.solo && this.on && this.now) { this.lent = this.now; this.swap(this.now); } const n = this.want(), m = this.map, B = document.body; put(this.b, 'aria-pressed', n > 1); for (const b of $$('[data-split]')) put(b, 'aria-pressed', +b.dataset.split === n); put(this.b.querySelector('use'), 'href', this.most > 2 ? '#i-split' : '#i-split2'); if (n === this.n) return this.fit();
     const c = m.getCenter(), z = m.getZoom(), [, , W, H] = this.area(); this.n = n; if (this.now >= n) this.now = 0; B.classList.toggle('split', n > 1); B.dataset.maps = n; while (this.panes.length > n) this.panes.pop().e.remove(); while (this.panes.length < n) this.panes.push(this.pane(this.panes.length));
     const [w, h] = n > 1 ? this.grid(W, H).size : [W, H], dz = .5 * Math.log2(w * h / (W * H)), zoom = keep ? z : z + dz - this.dz; this.dz = dz; this.key = ''; const go = () => m.jumpTo({ center: c, zoom, padding: NONE });
     if (n === 1) { const s = $('#map').style, v = $('#wind').style; s.left = s.top = s.right = s.bottom = s.width = s.height = v.left = v.top = ''; m.resize(); }      // before anything is fitted into a map that is still as small as one of four
@@ -66,7 +66,7 @@ export class Split {
   mend() { const E = this.E; if (this.on && E.frames.some(f => E.wanted.some(m => !E.has(f, m)) && !(f.asked && f.asked.size))) E.fill(); }      // what did not come when the line dropped
   // The map the buttons below are about, and what it is to show
   pick(k) { if (!this.on || k === this.now) return; this.now = k; chips(); this.paint(); ctx.slice.follow(); }
-  choose(id) { if (!this.on || !this.now) return this.E.setProduct(id); settings.split.more[this.now - 1] = id; saveSettings(); this.load(); this.paint(); ctx.slice.follow(); ctx.flow.sync(); }
+  choose(id) { if (!this.on || !this.now) { this.E.setProduct(id); return ctx.flow.sync(); } settings.split.more[this.now - 1] = id; saveSettings(); this.load(); this.paint(); ctx.slice.follow(); ctx.flow.sync(); }
   show(id) { const k = this.on ? this.ids.indexOf(id) : -1; if (k < 0) this.choose(id); else this.pick(k); }      // the map that shows this already, or the chosen one from now on
   more(add) { const { n, more } = settings.split; if (n > 1) add('split', more.slice(0, n - 1).join()); }      // for the address of the browser version
 
@@ -98,9 +98,9 @@ export class Split {
   // Until a newly chosen measurement is there, a map goes on showing the one before, under that one's name. The first map does the same by itself (engine.drawn).
   look() {
     const E = this.E, f = E.frame, ids = this.ids; for (const p of this.panes) {
-      const id = p.id = ids[p.k]; if (!p.k) { p.cur = this.layer.cur; p.s = !f ? undefined : f.sweep || (f.stale ? undefined : null); p.old = p.late = false; continue; }
+      const id = ids[p.k]; if (p.id && p.id !== id) p.from = p.was || p.id; p.id = id; if (!p.k) { p.cur = this.layer.cur; p.s = !f ? undefined : f.sweep || (f.stale ? undefined : null); p.old = p.late = false; continue; }
       p.late = id === 'TYPE' && !!E.archive && E.archive < E.since; let q = p.late ? {} : E.other(product(id).m, f), as = id; if (q.s !== undefined) p.was = id; p.s = q.s;
-      if (q.s === undefined && !p.late && p.was && p.was !== id) { const o = E.other(product(p.was).m, f); if (o.s) { q = o; as = p.was; } }
+      if (!p.late) for (const x of [p.was, p.from]) if (q.s === undefined && x && x !== id) { const o = E.other(product(x).m, f); if (o.s) { q = o; as = x; } }      // from: one scan may have the new one already, and the next one not yet
       p.old = q.old; p.cur = q.s ? { s: q.s, product: as } : null;
     }
     this.map.triggerRepaint();

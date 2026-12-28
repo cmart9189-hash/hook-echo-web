@@ -7,7 +7,7 @@ import * as offline from './offline.js';
 let A = null; const icon = (n, s = '') => `<svg${s}><use href="#i-${n}"/></svg>`;
 export const begin = api => { A = api; };
 // Somebody's place: for the forecast, the alerts and the start of the next visit
-const keep = p => { const { ctx } = A; ctx.places.push({ n: p.n, lat: +p.lat.toFixed(4), lon: +p.lon.toFixed(4) }); A.savePlaces(); ctx.alerts.refresh(); if (shows('forecast')) { ctx.forecast.place = null; ctx.forecast.page(); } };
+const keep = p => { const { ctx } = A; ctx.places.push({ n: p.n, lat: +p.lat.toFixed(4), lon: +p.lon.toFixed(4) }); A.savePlaces(); ctx.alerts.refresh(); ctx.forecast.listed(); };
 
 // ---- search: towns and radars at once, addresses and places when somebody asks for them ----
 // first: the first visit, where nobody knows yet what to show.
@@ -23,7 +23,7 @@ export function search(first) {
   };
   // The first town or address somebody picks becomes their place: without one there is no forecast and nothing to watch, and the next visit would ask again.
   const go = p => {
-    if (!p) return; A.closeSheet(); if (p.site) { store.set('asked', true); return A.use(p.site); } const { S, map, engine: E } = A, past = E.archive && ctx.odds.time()[0], c = [p.lon, p.lat], n = A.nearest(p.lat, p.lon, 1, past || undefined), near = n.s[0], none = !ctx.me && !ctx.places.length, s = E.siteInfo();
+    if (!p) return; A.closeSheet(); A.own(); if (p.site) { store.set('asked', true); if (A.S.tab !== 'radar') A.tab('radar'); A.use(p.site); return A.own(); } const { S, map, engine: E } = A, past = E.archive && ctx.odds.time()[0], c = [p.lon, p.lat], n = A.nearest(p.lat, p.lon, 1, past || undefined), near = n.s[0], none = !ctx.me && !ctx.places.length, s = E.siteInfo();
     if (S.tab === 'radar' && past && S.src === 'site') {      // a past storm stays, whatever is looked up in it. Too far from its radar for a good look, the nearest one of that time takes over
       if (inverse(p.lat, p.lon, s[3], s[4]).d < Math.max(16e4, 1.5 * n.d)) map.flyTo({ center: c, zoom: Math.max(map.getZoom(), 7.8), speed: 1.6 }); else A.setSite(near, { at: past, to: c }); toast(`This is still ${clock(past, 'date')}. “Back to live” brings the radar of today`, 5000);
     } else if (S.tab === 'radar') A.setSite(near, { to: c }); else { if (none && !past) { S.radar = 'site'; A.setSite(near, { fly: false, stay: true }); } if (/^(alerts|forecast)$/.test(S.tab)) map.jumpTo({ center: c, zoom: Math.max(map.getZoom(), 7.8) }); else map.flyTo({ center: c, zoom: Math.max(map.getZoom(), 6), speed: 1.8 }); }      // on a phone those two pages hide the map

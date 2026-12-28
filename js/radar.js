@@ -54,6 +54,8 @@ export async function listVolumes(site, from, to) {
   return out.sort((a, b) => a.t - b.t);
 }
 
+const sameScan = (v, w) => Math.abs(v.t - w.t) < 2e4;      // the same scan? By the time at which it began
+
 export class Engine extends EventTarget {
   constructor(sites) { super(); this.sites = sites; this.pool = new Pool(); this.frames = []; this.i = -1; this.gen = 0; this.ctl = new AbortController(); this.product = store.get('product', 'REF'); this.elev = null; this.archive = null; this.busy = 0; this.vcp = 0; this.liveAt = 0; this.seq = 0; this.fits = new Map(); this.plan = []; this.under = new Set(); this.turn = 0; this.asked = -1; this.others = []; this.cap = null; }      // under: the scans on their way for the loop. turn: goes up when the loop gets another length. asked: at which of these the older scans were asked for last. others: see also(). cap: the longest loop there is room for, { live, before, after }
   start() { return this.pool.start(); }
@@ -65,7 +67,7 @@ export class Engine extends EventTarget {
   // drawn, labelled and read as such: reflectivity painted in velocity colours looks like wind.
   get drawn() { const f = this.frame; return !f || f.m === this.m ? this.product : PRODUCTS.find(p => p.m === f.m).id; }
 
-  status(text, frac) { this.idle = frac === null; this.emit('status', { text, frac }); }
+  status(text, frac) { this.idle = frac === null; this.text = text; this.emit('status', { text, frac }); }
 
   tilts() {
     const seen = (this.frames.length && this.frame && this.frame.sweep ? this.frame.sweep.elevs : null) || [], base = VCP[this.vcp] || A;
@@ -75,7 +77,7 @@ export class Engine extends EventTarget {
   }
 
   clear() {
-    const vols = new Set(this.frames.map(f => f.vol)); if (this.live) vols.add(this.live);
+    const vols = new Set(this.frames.map(f => f.vol)); if (this.live) vols.add(this.live); if (this.tuned) vols.add(this.tuned); this.tuned = null;
     for (const f of this.frames) this.loose(f);
     for (const v of vols) this.pool.call(v.w, 'drop', { vol: v.id });
     this.frames = []; this.i = -1; this.live = null; this.vcp = 0;
@@ -105,7 +107,7 @@ export class Engine extends EventTarget {
     const files = L.filter(v => !(v.t > from)), W = this.archive ? this.plan : files.slice(Math.max(0, files.length - this.max + live.length)), want = new Set(W.map(v => v.key)), sure = !!(all.length || this.archive), out = sure ? this.frames.filter(f => !live.includes(f) && !want.has(f.vol.key)) : this.frames.slice(0, Math.max(0, this.frames.length - this.max));
     for (const k of this.under) if (sure && !want.has(k)) this.under.delete(k); this.loading = this.under.size; this.had = this.torn = 0;      // what is on its way for nothing is thrown away when it comes, and what was waiting its turn is off the list
     const at = this.archive, rest = W.filter(v => !this.under.has(v.key) && !this.frames.some(f => f.vol.key === v.key)).sort((a, b) => at ? Math.abs(a.t - at) - Math.abs(b.t - at) : b.t - a.t);
-    for (const f of out) this.drop(f); const F = this.frames; let i = F.indexOf(cur); if (i < 0) { i = 0; F.forEach((f, k) => { if (Math.abs(f.t - cur.t) < Math.abs(F[i].t - cur.t)) i = k; }); } this.i = i; if (sure) this.older = rest.length ? rest : null; if (load) this.history(); this.emit('frames'); this.emit('frame'); this.emit('span'); return all.length > 0;
+    for (const f of out) this.drop(f); const F = this.frames; let i = F.indexOf(cur); if (i < 0) { i = 0; F.forEach((f, k) => { if (Math.abs(f.t - cur.t) < Math.abs(F[i].t - cur.t)) i = k; }); } this.i = i; if (sure) this.older = rest.length ? rest : null; if (load) this.history(); this.emit('frames'); this.emit('frame'); if (this.idle && this.text === this.said) this.tell(); this.emit('span'); return all.length > 0;
   }
 
   // at: null for live, or a time in the past. plain: the usual loop, whatever was chosen: the practice drive needs its scans. whole: at least the usual loop, for the replay of a tornado.
@@ -198,7 +200,7 @@ export class Engine extends EventTarget {
     for (;;) {
       const all = v.got >= v.size;
       if (v.got || v.liveVol) { const r = await this.pool.call(v.w, 'get', { vol: v.id, m, elev, opts: { unfold: settings.unfold, floor: settings.floor, wind: this.wind, loose: v.own, all: v.liveVol ? !!v.ended : all, ...opts } }); this.learn(v, m, elev, r.far); if (!r.need || r.none || v.liveVol || all) return r.need ? null : r; }
-      if (onPart) onPart(v.got ? v.got / v.size : 0);
+      if (v.gone) return null; if (onPart) onPart(v.got ? v.got / v.size : 0);      // gone: it has left the loop meanwhile
       await this.more(v, m, elev);
     }
   }
@@ -241,11 +243,16 @@ export class Engine extends EventTarget {
     if (show) this.status('Loading ' + this.site, 0.1);
     let m, e, r; const get = async () => { try { r = await this.sweep(v, m = this.m, e = this.elev, {}, f => show && this.status('Loading ' + this.site, Math.max(.15, f))); } catch (x) { this.pool.call(v.w, 'drop', { vol: v.id }); throw x; } }; await get();
     // A past storm may lack what was chosen before: its radar did not scan this tilt, or did not measure the correlation yet. Then the lowest tilt, then reflectivity.
-    while (!r && show && this.archive && gen === this.gen) {
+    // The same with the tilt when another live radar is opened that does not scan that high, unless its scan running now does.
+    while (!r && show && gen === this.gen && (this.archive || e !== null && !this.frames.length)) {
       if (m === this.m && e === this.elev) { if (e !== null) this.elev = null; else if (m !== 'REF') { this.lack = prod(this.product).name.toLowerCase(); store.set('product', this.product = 'REF'); } else break; }      // otherwise something else has been chosen meanwhile
       await get();
     }
-    if (gen !== this.gen || !r || !show && !this.under.has(v.key)) { this.pool.call(v.w, 'drop', { vol: v.id }); if (gen === this.gen && show) this.status('This scan has no ' + prod(this.product).name.toLowerCase(), null); return; }
+    while (!r && !show && gen === this.gen && (m !== this.m || e !== this.elev)) await get();      // something else was chosen while it came in
+    if (gen !== this.gen || !r || !show && !this.under.has(v.key)) {
+      this.pool.call(v.w, 'drop', { vol: v.id }); if (gen !== this.gen || !show) return;
+      this.nil = v.key + m + e; if (this.frames.length) this.tell(); else this.status('This scan has no ' + prod(this.product).name.toLowerCase(), null); return;      // nil: see pollFinished()
+    }
     const f = { t: r.start, vol: v, sweep: this.dress(r), m, e };
     if (!show && this.others.length) { await this.extras(f); if (gen !== this.gen || !this.under.has(v.key)) { this.pool.call(v.w, 'drop', { vol: v.id }); return; } }      // a scan of the loop comes with everything that is shown of it. The one on screen does not wait for that
     if (m !== this.m || e !== this.elev) f.stale = true;
@@ -253,19 +260,20 @@ export class Engine extends EventTarget {
   }
 
   insert(f, show) {
-    const twin = this.frames.findIndex(x => Math.abs(x.t - f.t) < 20000);
-    if (twin >= 0) {                                              // the same sweep, from the live feed and the archive
-      const w = this.frames[twin];
-      if (w.vol !== f.vol && w.vol.liveVol && !w.partial) { if (!this.frames.some(x => x.vol === f.vol)) this.pool.call(f.vol.w, 'drop', { vol: f.vol.id }); return; }
-      this.loose(w); this.frames[twin] = f; this.forget(w.vol);
+    // The same scan may come twice: from the live feed and from the archive, or from the feed once more after a long silence. Of two scans the time counts at which they began. A frame's own time does not: the dish may have been at a high tilt a few seconds before the next scan began.
+    const twin = this.frames.findIndex(x => x.vol === f.vol ? Math.abs(x.t - f.t) < 2e4 : sameScan(x.vol, f.vol) || x.sweep && f.sweep && Math.abs(x.sweep.start - f.sweep.start) < 2e3);
+    if (twin >= 0) {
+      const w = this.frames[twin], cur = this.frame;
+      if (w.vol !== f.vol && w.vol.liveVol && !f.vol.liveVol && !w.partial) { if (!this.frames.some(x => x.vol === f.vol)) this.pool.call(f.vol.w, 'drop', { vol: f.vol.id }); return; }
+      this.loose(w); this.frames[twin] = f; if (w.vol !== f.vol) { for (const x of this.frames.filter(x => x.vol === w.vol)) { this.loose(x); this.frames.splice(this.frames.indexOf(x), 1); } this.i = this.frames.indexOf(this.frames.includes(cur) ? cur : f); } this.forget(w.vol);
     } else {
       const cur = this.frame, atEnd = this.i === this.frames.length - 1;
       this.frames.push(f); this.frames.sort((a, b) => a.t - b.t);
       while (this.frames.length > this.max) this.drop(this.frames[0]);
-      if (!cur || (show && (this.archive || atEnd))) this.i = this.archive ? this.frames.indexOf(f) : this.frames.length - 1;
+      if (!cur || (this.archive ? show : atEnd)) this.i = this.archive ? this.frames.indexOf(f) : this.frames.length - 1;      // on a live radar, whoever looks at the newest picture goes on with the newest one
       else this.i = Math.max(0, this.frames.indexOf(cur));
     }
-    this.status('', null); this.emit('frames'); this.emit('frame');
+    this.tell(); this.emit('frames'); this.emit('frame');
   }
   // The whole volume, for a cross-section: the newest one that is finished.
   async full(onPart) {
@@ -276,10 +284,11 @@ export class Engine extends EventTarget {
   drop(f) {
     this.loose(f); this.frames.splice(this.frames.indexOf(f), 1); this.forget(f.vol);
   }
-  uses(v) { return v === this.live || this.frames.some(x => x.vol === v); }
-  forget(v) { if (!this.uses(v)) this.pool.call(v.w, 'drop', { vol: v.id }); }
+  uses(v) { return v === this.live || v === this.tuned || this.frames.some(x => x.vol === v); }      // tuned: retune() is at work with it
+  forget(v) { if (this.uses(v)) return; v.gone = true; this.pool.call(v.w, 'drop', { vol: v.id }); }
 
-  go(i) { if (i !== this.i && this.frames[i]) { this.i = i; this.emit('frame'); } }
+  // What tell() has said goes along with the picture. Other messages stay.
+  go(i) { if (i === this.i || !this.frames[i]) return; this.i = i; this.emit('frame'); if (this.idle && this.text !== this.why && (!this.text || this.text === this.said)) this.tell(); }
 
   // From when on it is known what falls at this radar.
   get since() { const s = this.siteInfo(); return s ? since(zoneOf(s[3], s[4])) : 0; }
@@ -290,25 +299,45 @@ export class Engine extends EventTarget {
   // L: only these frames, for another try.
   async retune(L = null) {
     const gen = this.gen, tune = this.tune = (this.tune || 0) + 1, m = this.m, e = this.elev, same = this.tuning = () => gen === this.gen && tune === this.tune;
-    // The scan in progress may not have reached this tilt yet, so its frames go and come back as it does.
-    const now = !L && this.live && !this.live.ended ? this.live : null;
+    const run = this.live, now = !L && run && !run.ended && !this.frames.some(f => f.vol !== run && sameScan(f.vol, run)) ? run : null, what = prod(this.product).name.toLowerCase(), was = this.tuned; let got = null; this.tuned = now; if (was && was !== now) this.forget(was); if (this.frames.length && !L) this.status('Loading ' + what, .2);
+    // The pieces of the scan in progress are all here, so its newest picture needs no download and comes first. Until then the one before stays on the map. If the dish has not reached this
+    // tilt yet, its frames go, and come back as it does: then all maps, the time and the bar go back to the scan before together.
     if (now && this.frames.some(f => f.vol !== now)) {
-      const cur = this.frame; for (const f of this.frames.filter(f => f.vol === now)) { this.loose(f); this.frames.splice(this.frames.indexOf(f), 1); }
-      this.i = this.frames.includes(cur) ? this.frames.indexOf(cur) : this.frames.length - 1;
+      const r = await this.sweep(now, m, e, { pick: 'last' }).catch(() => null); if (r && same()) { got = { t: r.start, vol: now, sweep: this.dress(r), m, e, count: r.count, partial: false }; await this.extras(got); } if (!same()) return;      // with what the other maps show of it, so that all of them change at once
+      const cur = this.frame, end = this.i === this.frames.length - 1; for (const f of this.frames.filter(f => f.vol === now)) { this.loose(f); this.frames.splice(this.frames.indexOf(f), 1); } if (got) { this.frames.push(got); this.frames.sort((a, b) => a.t - b.t); while (this.frames.length > this.max) this.drop(this.frames[0]); }      // the next scan may have begun by now
+      this.i = !cur || end || cur.vol === now ? this.frames.length - 1 : Math.max(0, this.frames.indexOf(cur)); this.emit('frames'); this.emit('frame'); if (got && got === this.frame) this.status('', null);
     }
-    const list = L || [this.frame, ...this.frames.filter(f => f !== this.frame).reverse()].filter(Boolean), what = prod(this.product).name.toLowerCase();
-    if (list.length && !L) this.status('Loading ' + prod(this.product).name.toLowerCase(), .2);
+    const list = L || [this.frame, ...this.frames.filter(f => f !== this.frame).reverse()].filter(f => f && f !== got);
     const one = async f => {
       const X = this.extras(f); let r = null, lost = false; try { r = await this.sweep(f.vol, m, e, f.vol.liveVol ? { pick: 'near', at: f.t } : {}); } catch { lost = true; } if (this.wanted.includes(f.m)) await X;      // another map still draws what this one has shown so far
       if (!same() || !this.frames.includes(f)) return;
       if (lost) { f.stale = true; if (f === this.frame) { this.status(`Could not load ${what}. Trying again soon`, null); this.emit('frame'); } return; }
       this.emit('free', f.sweep); f.sweep = r ? this.dress(r) : null; f.m = m; f.e = e; f.stale = false; f.partial = r ? !r.done : false; this.trim(f);
-      if (f === this.frame) { this.status(r ? '' : f.vol.liveVol && !f.vol.ended ? 'Not in this scan yet' : `This scan has no ${what}`, null); this.emit('frame'); }
+      if (f === this.frame) { this.tell(); this.emit('frame'); }
     };
     if (list.length) await one(list[0]);
-    if (now && same()) { await this.takeLive(now, gen); await this.fresh(now); }
-    const rest = list.slice(1); await Promise.all([0, 1].map(async () => { while (rest.length && same()) await one(rest.shift()); }));
-    if (this.tuning === same) this.tuning = null; if (!same()) return; const c = this.frame; if (L && c && c.sweep && !c.stale) this.status('', null); this.emit('frames');
+    if (now && same()) { await this.takeLive(now, gen).catch(() => {}); await this.repeats(now, same); await this.fresh(now); }
+    const rest = list.slice(1); await Promise.all([0, 1].map(async () => { while (rest.length && same()) { const f = rest.shift(); if (this.frames.includes(f)) await one(f); } }));      // the loop has room for so many: some may have made way
+    if (!L) for (const v of new Set(this.frames.map(f => f.vol).filter(v => v.liveVol && v !== now))) if (same()) await this.repeats(v, same);
+    if (this.tuning === same) this.tuning = null; if (!same()) return; this.single(); this.tuned = null; if (now) this.forget(now); if (this.frame && !this.frame.stale) this.tell(); this.emit('frames');      // while the loop plays, another picture may be on the screen by now than the one that was done first
+  }
+  // Why the scan on the screen is empty, if it is. Nothing is said as long as it has not been looked at for the tilt and the measurement that are chosen now.
+  get why() { const f = this.frame; return !f || f.sweep || f.stale || f.m !== this.m || f.e !== this.elev ? '' : f.vol.liveVol && !f.vol.ended ? 'Not in this scan yet' : 'This scan has no ' + prod(this.product).name.toLowerCase(); }
+  tell() { if (this.frame) this.status(this.said = this.why, null); }
+  // A scan that came in live has a frame for each time the dish went through the lowest tilt. The higher ones come only once, so there all these frames show the same picture: one is enough. The others come back with the lowest tilt, see repeats(). An empty one goes as well if the scan has a picture: the dish was just at this tilt when it was chosen, and only one frame got what was there.
+  single() {
+    const cur = this.frame, twin = (x, f) => !x.stale && x.vol === f.vol && (!f.sweep || x.sweep && x.sweep.start === f.sweep.start); let c = cur;
+    for (const f of this.frames.filter((f, k) => f.vol.liveVol && !f.stale && this.frames.some((x, n) => (n > k || x.sweep && !f.sweep) && twin(x, f)))) { if (f === c) c = this.frames.findLast(x => x.sweep && twin(x, f)) || this.frames.findLast(x => twin(x, f)); this.loose(f); this.frames.splice(this.frames.indexOf(f), 1); }
+    if (c !== cur || this.frame !== cur) { this.i = this.frames.indexOf(c); this.emit('frame'); }
+  }
+  // Many radars go through the lowest tilt several times in one scan. Of a scan that came in live, all of these pictures are in the loop: here come the ones that are missing.
+  async repeats(v, same) {
+    const m = this.m, e = this.elev, f = this.frames.filter(f => f.vol === v).pop(), here = at => this.frames.some(x => sameScan(x.vol, v) && Math.abs(x.t - at) < 2e4 || x.vol === v && x.m === m && x.e === e && x.sweep && Math.abs(x.sweep.start - at) < 2e4); if (this.lean || !f || !f.sweep) return;
+    for (const at of [...f.sweep.runs || []].reverse()) {
+      if (!same()) return; if (here(at) || this.frames.length >= this.max && at < this.frames[0].t) continue;
+      let r; try { r = await this.sweep(v, m, e, { pick: 'near', at }); } catch { return; }
+      if (!same()) return; if (r && !here(r.start)) { const x = { t: r.start, vol: v, sweep: this.dress(r), m, e, count: r.count, partial: false }; await this.extras(x); if (!same() || here(x.t)) this.loose(x); else this.insert(x, false); }      // it may be the newest one, which then comes on the screen: with what the other maps show of it
+    }
   }
   // Another try for what did not come. Not while the first one is still at it.
   heal() { if (this.tuning && this.tuning() || navigator.onLine === false) return; const c = this.frame, L = this.frames.filter(f => f.stale && f !== c).reverse(); if (c && c.stale) L.unshift(c); if (L.length) this.retune(L); }
@@ -325,18 +354,19 @@ export class Engine extends EventTarget {
     const gen = this.gen, round = this.round = (this.round || 0) + 1, cur = this.frame, L = this.frames.filter(f => f !== cur).reverse(); if (cur) await this.extras(cur);
     await Promise.all([0, 1].map(async () => { while (L.length && gen === this.gen && round === this.round) { const f = L.shift(); if (this.frames.includes(f)) await this.extras(f); } }));
   }
-  // What this frame lacks. Only then goes what no map shows any more: until the new measurement is in, its map keeps the old one.
+  // What this frame lacks
   async extras(f) {
     f.more = f.more || {}; await Promise.all(this.wanted.filter(m => !this.has(f, m)).map(m => this.extra(f, m)));
     this.trim(f); this.emit('more', f);
   }
-  trim(f) { for (const m in f.more) if (!this.others.includes(m) || m === f.m && m === this.m) { this.emit('free', f.more[m].s); delete f.more[m]; } }
+  // What no map shows any more goes as soon as everything they do show is in. Until then a map keeps the measurement it had before.
+  trim(f) { const all = this.wanted.every(m => this.has(f, m)); for (const m in f.more) if (all && !this.others.includes(m) || m === f.m && m === this.m) { this.emit('free', f.more[m].s); delete f.more[m]; } }
   extra(f, m) {
     const v = f.vol, live = v.liveVol, gen = this.gen, e = this.elev, k = m + e, A = f.asked = f.asked || new Map(); if (A.has(k)) return A.get(k);
     const p = (async () => {
       let r; try { r = await this.sweep(v, m, e, live ? { pick: 'near', at: f.t, partial: true } : {}); } catch { return; } if (r && live && r.count < 30) r = null;
       if (gen !== this.gen || e !== this.elev || !f.more || !this.others.includes(m) || f.asked !== A) return; const was = f.more[m]; if (r && was && was.s && was.e === e && !was.old && was.s.start === r.start && was.s.count === r.count) return;      // nothing new
-      if (r) { this.place(r); const q = !r.done && this.frames[this.frames.indexOf(f) - 1], o = q && this.held(q, m); if (o && Math.abs(o.elev - r.elev) < .3) mix(r, o); } if (was) this.emit('free', was.s); f.more[m] = { s: r, e }; this.emit('more', f);
+      if (r) { this.place(r); const at = this.frames.indexOf(f), q = !r.done && (at < 0 ? this.frames.filter(x => x.t < f.t - 2e4).pop() : this.frames[at - 1]), o = q && this.held(q, m); if (o && Math.abs(o.elev - r.elev) < .3) mix(r, o); } if (was) this.emit('free', was.s); f.more[m] = { s: r, e }; this.emit('more', f);
     })().finally(() => A.delete(k)); A.set(k, p); return p;
   }
   held(f, m) { return f.m === m ? f.sweep : f.more && f.more[m] ? f.more[m].s : undefined; }      // measurement m of a frame. null: its scan has none. undefined: not there yet
@@ -379,7 +409,7 @@ export class Engine extends EventTarget {
       let ended = false;
       try {
         const q = { prefix: `${site}/${v.n}/`, 'max-keys': 200 }; if (v.last) q['start-after'] = v.last;
-        const listed = await s3(LIVE, q); if (!ok()) return; if (lost && Date.now() - lost > 4 * 6e4) return this.open(site); if (fails > 1) this.status('', null); lost = fails = 0;
+        const listed = await s3(LIVE, q); if (!ok()) return; if (lost && Date.now() - lost > 4 * 6e4) return this.open(site); if (fails > 1) this.tell(); lost = fails = 0;
         const keys = parseList(listed).filter(k => !v.t || keyTime(k.key.split('/').pop()) === v.t);
         if (!ok()) return;
         if (keys.length) {
@@ -394,25 +424,36 @@ export class Engine extends EventTarget {
           }
           await take(L.filter(k => k.key !== v.head)); if (!ok()) return; v.skip = skip.filter(k => k.key !== v.head); v.thin = v.thin || skip.length > 0;
           if (keys.length) v.last = keys[keys.length - 1].key;
-          this.live = v; this.liveAt = Date.now(); await this.takeLive(v, gen); if (!ok()) return; await this.fresh(v); if (!ok()) return; this.emit('piece');
+          const was = this.live; this.live = v; this.liveAt = Date.now(); if (was && was !== v) this.forget(was); await this.takeLive(v, gen); if (!ok()) return; await this.finish(v, ok); if (!ok()) return;
+          { const m = this.m, e = this.elev; await this.repeats(v, () => ok() && m === this.m && e === this.elev); if (!ok()) return; }      // this scan may have been under way for minutes when the radar was chosen, or have gone on while the line was down
+          await this.fresh(v); if (!ok()) return; this.emit('piece');
           ended = v.ended = /-E$/.test(v.last);
         } else quiet++;
         if (!ended && quiet >= 4) { const nx = await this.probe(site, v.n % 999 + 1).catch(() => null); if (nx && (!v.t || nx.t > v.t)) ended = true; else if (quiet > 80) return this.pollFinished(gen); }
       } catch { quiet++; lost = lost || Date.now(); if (++fails === 2 && ok() && this.frames.length) this.status('No connection. Showing the last scan received', null); }
-      if (ended) { store.set('vol.' + site, { n: v.n, t: v.t }); const n = v.n % 999 + 1; if (!this.frames.some(f => f.vol === v)) this.pool.call(v.w, 'drop', { vol: v.id }); begin(n); await sleep(2500); } else await sleep(quiet > 6 ? 12000 : 6000);
+      if (ended) { store.set('vol.' + site, { n: v.n, t: v.t }); const n = v.n % 999 + 1; this.forget(v); begin(n); await sleep(2500); } else await sleep(quiet > 6 ? 12000 : 6000);
     } } finally { if (!ok()) this.pool.call(v.w, 'drop', { vol: v.id }); }      // left while its first pieces were coming in: nobody else knows of them
   }
 
   async takeLive(v, gen) {
     const m = this.m, e = this.elev, r = await this.pool.call(v.w, 'get', { vol: v.id, m, elev: e, opts: { pick: 'last', partial: true, all: false, unfold: settings.unfold, floor: settings.floor, wind: this.wind } });
     if (gen !== this.gen || m !== this.m || e !== this.elev || !r || r.need || r.count < 30) return;
-    const old = this.frames.find(f => f.vol === v && Math.abs(f.t - r.start) < 20000), low = old ? this.frames.indexOf(old) - 1 : this.frames.length - 1;
-    if (old && old.count === r.count) return;
+    const at = t => Math.abs(t - r.start) < 20000, old = this.frames.find(f => f.vol === v && (at(f.t) || (f.sweep ? f.m === m && f.e === e && at(f.sweep.start) : !f.stale)));      // a frame keeps the time at which it was put in, and another tilt has another time. Or it was empty, because the dish had not been there yet
+    const low = old ? this.frames.indexOf(old) - 1 : this.frames.length - 1;
+    if (old && old.sweep && old.count === r.count) return;
     this.dress(r);
     if (!r.done) { const p = this.frames[low]; if (p && p.sweep && p.m === m && p.e === e) mix(r, p.sweep); }        // fresh rays over the scan before
-    if (old) { this.emit('free', old.sweep); old.sweep = r; old.m = m; old.e = e; old.count = r.count; old.partial = !r.done; this.emit(old === this.frame ? 'frame' : 'frames'); }
+    if (old) { const bare = !old.sweep; if (bare) old.t = r.start; this.emit('free', old.sweep); old.sweep = r; old.m = m; old.e = e; old.count = r.count; old.partial = !r.done; this.emit(old === this.frame ? 'frame' : 'frames'); if (bare && old === this.frame) this.tell(); }
     else { const f = { t: r.start, vol: v, sweep: r, m, e, count: r.count, partial: !r.done }; this.insert(f, true); }
     this.emit('live');
+  }
+
+  // A picture that was still being scanned when the line dropped or the phone went to sleep. The dish has gone on since, so by now all of it is there.
+  async finish(v, ok) {
+    for (const f of this.frames.filter(f => f.vol === v).slice(0, -1)) if (f.partial && f.sweep) {
+      const m = this.m, e = this.elev, r = f.m === m && f.e === e && await this.sweep(v, m, e, { pick: 'near', at: f.t }).catch(() => null); if (!r || !ok() || m !== this.m || e !== this.elev || !this.frames.includes(f) || !(r.count > f.count) || Math.abs(r.start - f.t) > 2e4) continue;
+      this.emit('free', f.sweep); f.sweep = this.dress(r); f.count = r.count; f.partial = false; this.emit(f === this.frame ? 'frame' : 'frames');
+    }
   }
 
   // Waits while the app is in the background. True if that lasted long enough that the loop is stale.
@@ -423,8 +464,8 @@ export class Engine extends EventTarget {
       await sleep(this.frames.length ? 45000 : 15000); if (gen !== this.gen) return; if (await this.away()) return this.open(this.site);
       try {
         const last = this.frames.length ? this.frames[this.frames.length - 1].t : 0, L = await listVolumes(this.site, Date.now() - 40 * 6e4, Date.now() + 6e5), v = L[L.length - 1];
-        if (gen !== this.gen) return; if (v && !last) return this.open(this.site);                  // the first try had no signal: start over
-        if (v && v.t > last + 60000) await this.addVolume(v, gen, true);
+        if (gen !== this.gen) return; if (v && !last && this.nil !== v.key + this.m + this.elev) return this.open(this.site);                  // the first try had no signal: start over
+        if (v && v.t > last + 60000 && this.nil !== v.key + this.m + this.elev) await this.addVolume(v, gen, true);      // nil: this one does not have what is chosen. No need to load it again and again
         if (n % 4 === 3 && gen === this.gen) { const at = await this.newest(this.site); if (gen !== this.gen) return; if (at && Date.now() - at.t < 40 * 6e4) return this.follow(gen, at); }
       } catch { /* try again next time */ }
     }

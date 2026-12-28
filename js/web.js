@@ -14,7 +14,7 @@ import * as keys from './keys.js';
 
 const W = window.HookWeb, line = () => navigator.connection || {}, mouse = matchMedia('(hover:hover) and (pointer:fine)');
 Object.assign(W, {
-  version: VERSION, reach, tile, late, watch, room: desk.room, side: desk.side, center: desk.center, middle: desk.middle, opened: desk.into, closed: desk.out, lost: desk.lost, area: desk.area, free: desk.free, box: desk.box, reads: desk.reads, back: address.back,
+  version: VERSION, reach, tile, late, watch, room: desk.room, side: desk.side, center: desk.center, middle: desk.middle, opened: desk.into, closed: desk.out, lost: desk.lost, area: desk.area, free: desk.free, box: desk.box, reads: desk.reads, back: address.back, guest: address.guest,
   metered: () => settings.lite || !!line().saveData || line().type === 'cellular',
   hand: s => mouse.matches ? s.replace(/\bTap\b/g, 'Click').replace(/\btap\b/g, 'click') : s,
   painted() { desk.painted(); address.write(); },

@@ -1,6 +1,6 @@
 // Warnings for the own places while the page is open, on a computer also in a tab behind others. A phone or tablet stops a page as soon as something else is in front of it.
 // In the phone's app Android does that in the background, with the page closed too. For a page in a browser that would take a server that sends the messages, and there is none. The switches are those of the Alerts page (alerts.js), under the same names as on the phone.
-import { $, store, clock, net, hand } from './util.js';
+import { $, store, clock, net, hand, safe } from './util.js';
 
 const USUAL = { on: false, tor: true, svr: true, ffw: true, watch: true, other: false, loud: true, me: true }, MIN = 6e4;
 export const kind = e => /^(Tornado|Extreme Wind) Warning$/.test(e) ? 'tor' : e === 'Severe Thunderstorm Warning' ? 'svr' : e === 'Flash Flood Warning' ? 'ffw' : /^(Tornado|Severe Thunderstorm) Watch$/.test(e) ? 'watch' : /Warning$/.test(e) ? 'other' : '';
@@ -20,7 +20,7 @@ const url = p => `https://api.weather.gov/alerts/active?status=actual&message_ty
 async function look() {
   if (!c.on || busy || navigator.onLine === false) return; busy = true;
   try {
-    const now = Date.now(), all = await Promise.all(c.places.map(p => net(url(p), { timeout: 15000 }).then(j => (j.features || []).map(f => ({ ...told(f, now), n: p.n })).filter(w => w.key && c[w.kind]), () => null))); if (all.every(L => !L)) return; at = now;
+    const now = Date.now(), all = await Promise.all(c.places.map(p => net(url(p), { timeout: 15000 }).then(j => (j.features || []).map(f => ({ ...safe(() => told(f, now)), n: p.n })).filter(w => w.key && c[w.kind]), () => null))); if (all.length) { if (all.every(L => !L)) return; at = now; }
     if (!heard) { heard = new Map(store.get('heard', [])); const r = navigator.serviceWorker && await navigator.serviceWorker.getRegistration().catch(() => null); if (r) for (const n of await r.getNotifications().catch(() => [])) if (n.tag && n.tag !== 'test' && !open.has(n.tag)) open.set(n.tag, n); }      // what was told before the page loaded itself again is still in sight, and is to go when it is over
     const on = new Map(); for (const w of all.filter(Boolean).flat()) if (on.has(w.key)) on.get(w.key).n.push(w.n); else on.set(w.key, { ...w, n: [w.n] });      // one warning for two of the places is told once
     for (const [k, w] of on) if (!heard.has(k)) { heard.set(k, w.end); await tell(w); }
@@ -33,7 +33,7 @@ async function look() {
 const rung = () => store.get('rung', []).filter(x => x[1] > Date.now() - 36e5);
 const short = w => w.n.map(n => n.split(',')[0]).join(' and ');
 async function tell(w) {
-  const test = w.kind === 'test', L = test ? [] : rung(); if ((test ? c.loud : !L.some(x => x[0] === w.key)) && ring(w.kind === 'tor' && c.loud ? 3 : 1) && !test) store.set('rung', [...L, [w.key, w.end]]); if (!can || Notification.permission !== 'granted') return;
+  const test = w.kind === 'test', L = test ? [] : rung(); if ((test || !L.some(x => x[0] === w.key)) && safe(() => ring(w.kind === 'tor' && c.loud ? 3 : 1)) && !test) store.set('rung', [...L, [w.key, w.end]]); if (!can || Notification.permission !== 'granted') return;
   const name = `${w.title} for ${short(w)}`, o = { body: w.text, tag: w.key, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', requireInteraction: w.kind === 'tor' || w.kind === 'test', data: { id: w.id } };
   try {
     const r = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (r && r.active) { await r.showNotification(name, o); for (const n of await r.getNotifications({ tag: w.key })) open.set(w.key, n); return; }      // a phone only takes them from there. A tap comes back as a message, see offline.js

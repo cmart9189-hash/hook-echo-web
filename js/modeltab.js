@@ -9,7 +9,7 @@ export const runName = t => String(hour(t)).padStart(2, '0') + 'Z';
 
 // Opens the tab on whatever was up last, or on what has just been picked.
 export function choose(m = picked.m, f = picked.f) {
-  const M = ctx.models; if (!Object.hasOwn(MODELS, m)) m = 'hrrr'; picked.m = m; if (MODELS[m].fields.includes(f)) picked.f = f; store.set('model', picked);
+  const M = ctx.models; if (!Object.keys(MODELS).includes(m)) m = 'hrrr'; picked.m = m; if (MODELS[m].fields.includes(f)) picked.f = f; store.set('model', picked);
   M.open(m, picked.f).catch(() => {}); chips(); paint();
 }
 export const heading = M => M.model ? [MODELS[M.model].n, FIELDS[M.field].n] : ['Models', ''];

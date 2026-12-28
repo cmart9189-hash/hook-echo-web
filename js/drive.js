@@ -2,7 +2,7 @@
 // With another app in front, a map app above all, the phone makes the whole page a window as small as a hand (mini): just the map and one line.
 // The storm radio, which Android Auto shows as an audio app, runs the same page without the card and the buttons and takes its picture and its words from it (mode 'art').
 // The storm map, a small app of its own, puts the page on the whole screen of the car (mode 'map'). The buttons there are Android Auto's, and it passes on what fingers do.
-import { $, store, settings, clock, ago, toast, sleep, say } from './util.js';
+import { $, store, settings, clock, ago, toast, sleep, say, safe } from './util.js';
 import { inverse, dest, MI, RAD } from './geo.js';
 import { S, ctx, sheet, closeSheet, tab, play, goTo, setSite, setSource, overlay, paint, syncNative, cells, here, afar, eyes } from './app.js';
 import { sample } from './radarlayer.js';
@@ -38,8 +38,8 @@ export class Drive {
     if (S.src !== 'site') setSource('site'); document.body.classList.add('drive', 'drive-' + mode); $('#drive').hidden = false; if (mode === 'map') $('#d-turn').after($('#d-trip')); else $('#d-bar').prepend($('#d-trip')); E.lean = true; this.sizes();
     if (E.product !== 'REF') { E.setProduct('REF'); store.set('product', this.was.product); } if (E.elev !== null) E.setTilt(null); if (E.archive) setSite(this.was.site, { fly: false }); goTo(E.frames.length - 1);
     if (window.ResizeObserver && !this.eye) { this.eye = new ResizeObserver(() => $('#drive').style.setProperty('--bar', $('#d-bar').offsetHeight + 'px')); this.eye.observe($('#d-bar')); }      // with large text the bar grows, and what stands above it moves up
-    ctx.flow.sync(); ask('awake', true); this.buttons(); overlay(); this.home(); if (!this.demo) this.way.load(); this.fit(); this.show(); this.watch(); ctx.alerts.refresh(); cells();
-    clearInterval(this.beat); this.beat = setInterval(() => this.tick(), 1000);
+    clearInterval(this.beat); this.beat = setInterval(() => this.tick(), 1000);      // before what follows: the warnings are told even if some of that fails
+    for (const f of [() => ctx.flow.sync(), () => ask('awake', true), () => this.buttons(), overlay, () => this.home(), () => this.demo || this.way.load(), () => this.fit(), () => this.show(), () => this.watch(), () => ctx.alerts.refresh(), cells]) safe(f);
   }
   // With directions on, the button for the map goes from the street to the whole route. What was chosen without them stays as it was.
   get z() { const v = this.way.view; return this.way.on && eyes() && typeof v === 'number' ? v : this.set.zoom; }
@@ -159,19 +159,22 @@ export class Drive {
     return { age: Math.max(0, (this.now() - s.end) / 1000), at: (la, lo) => { const { d, az } = inverse(q[3], q[4], la, lo); return d > 23e4 ? null : sample(s, 'REF', d, az).v; } };
   }
   // When all warnings for this place were last known: the severe ones of the whole country, and those for its county. 0: never.
-  asOf() { const A = ctx.alerts, s = this.pos && A.around(this.pos); return s ? Math.min(A.at, s.t) : 0; }
+  asOf() { const A = ctx.alerts, s = this.pos && A.around(this.pos); return s ? Math.min(A.at, s.t, this.fault || 1 / 0) : 0; }
   // Something is missing that the card must not hide.
-  trouble() { const A = ctx.alerts, at = this.asOf(); if (this.demo) return ''; if (this.lost() === 'old') return `No position since ${clock(this.pos.t)}`; if (!at) return !A.at ? A.err ? 'Warnings are not loading' : 'Getting the warnings' : A.blind ? 'Not all warnings are loading' : 'Getting the warnings'; return Date.now() - at > 5 * MIN ? `Warnings are from ${clock(at)}` : this.vague() ? 'Your position is only approximate' : ''; }
+  trouble() { const A = ctx.alerts, at = this.asOf(); if (this.demo) return ''; if (this.fault) return 'Warnings cannot be checked'; if (this.lost() === 'old') return `No position since ${clock(this.pos.t)}`; if (!at) return !A.at ? A.err ? 'Warnings are not loading' : 'Getting the warnings' : A.blind ? 'Not all warnings are loading' : 'Getting the warnings'; return Date.now() - at > 5 * MIN ? `Warnings are from ${clock(at)}` : this.vague() ? 'Your position is only approximate' : ''; }
   astray() { return this.lost() === 'old' && this.v > 3 && Date.now() - this.pos.t > 10 * MIN; }      // where the car was then says nothing any more
   think(mine) {                                                   // mine: the practice drive has its own clock, and only that one counts there. A new scan on screen comes with the warnings of its own time
-    if (!S.drive || !this.pos || this.resting) return; if (this.demo && !mine) return this.demo.t ? undefined : this.show(); if (this.astray()) { this.facts = []; this.thought = Date.now(); return this.show(); } this.thought = Date.now(); const A = ctx.alerts, e = this.echo(), past = !!ctx.engine.archive, still = !!this.lost();
-    this.facts = look({ now: this.now(), pos: this.pos, v: still ? 0 : this.v || 0, course: still ? null : this.course ?? null, warnings: past ? A.old || [] : A.now(), mine: past ? [] : [...A.mine.values()].filter(m => m.n.includes('your location')).map(m => m.a), cells: ctx.cells(), drift: S.motion, echo: e && e.age < 1200 ? e.at : null, age: e ? e.age : 0, inside: this.facts.filter(f => f.kind === 'here').map(f => f.key), way: past || still ? null : this.way.path() });
-    this.show(); this.speak();
+    if (!S.drive || !this.pos || this.resting) return; if (this.demo && !mine) return this.demo.t ? undefined : this.show(); if (this.astray()) { this.facts = []; this.thought = Date.now(); return this.show(); } this.thought = Date.now(); const A = ctx.alerts, past = !!ctx.engine.archive, still = !!this.lost();
+    const all = safe(() => ({ now: this.now(), pos: this.pos, v: still ? 0 : this.v || 0, course: still ? null : this.course ?? null, warnings: past ? A.old || [] : A.now(), mine: past ? [] : [...A.mine.values()].filter(m => m.n.includes('your location')).map(m => m.a), cells: [], drift: null, echo: null, age: 0, inside: this.facts.filter(f => f.kind === 'here').map(f => f.key), way: null }));
+    const C = safe(() => ctx.cells() || []), e = safe(() => this.echo()), way = past || still ? null : safe(() => this.way.path()) || null;      // the storms, the radar and the route each for themselves: if one makes trouble, the others go on
+    const full = all && safe(() => look({ ...all, cells: C || [], drift: S.motion, echo: e && e.age < 1200 ? e.at : null, age: e ? e.age : 0, way })), F = full || all && safe(() => look(all));      // at the least the warnings alone
+    this.part = !full || !C; this.fault = F ? 0 : this.fault || Date.now(); if (F) this.facts = F;      // part: without the storms. fault: since when not even the warnings can be checked. Both are said on the card
+    safe(() => this.show()); if (F) this.speak();                  // the voice does not wait for the picture
   }
   tick() {
-    if (!S.drive || this.resting) return; this.shrink(); const t = Date.now(); if (t - this.beaten > 10 * MIN) { this.anew(); ctx.alerts.refresh(); } else if (t - this.beaten > 8000) this.woke = t; this.beaten = t; const fair = t - this.woke > 2e4;      // the phone has slept, and this page with it: first let it catch up
+    if (!S.drive || this.resting) return; safe(() => this.shrink()); const t = Date.now(); if (t - this.beaten > 10 * MIN) { ctx.alerts.refresh(); safe(() => this.anew()); } else if (t - this.beaten > 8000) this.woke = t; this.beaten = t; const fair = t - this.woke > 2e4;      // the phone has slept, and this page with it: first let it catch up
     if (this.deny && S.drive === 'phone' && t - (this.tried || 0) > 6000) { this.tried = t; const i = info(); if (i && i.place !== 'no') this.seek(); }
-    if (!this.demo) this.way.tick(); this.sick(); if (Date.now() - (this.thought || 0) > 4500 && !this.demo) this.think(); if (!this.pos) this.show(); if (S.drive === 'map' && this.free && t > this.free) { this.free = 0; this.follow(true, !this.way.close); } this.reach(); const near = ctx.map.getZoom() > 9.4; if (near && navigator.onLine !== false) addStreets(ctx.map); $('#d-credit').hidden = !(near && ctx.map.getSource('ofm')); this.age();
+    if (Date.now() - (this.thought || 0) > 4500 && !this.demo) safe(() => this.think()); if (!this.demo) safe(() => this.way.tick()); safe(() => this.sick()); if (!this.pos) safe(() => this.show()); if (S.drive === 'map' && this.free && t > this.free) { this.free = 0; safe(() => this.follow(true, !this.way.close)); } safe(() => this.reach()); safe(() => { const near = ctx.map.getZoom() > 9.4; if (near && navigator.onLine !== false) addStreets(ctx.map); $('#d-credit').hidden = !(near && ctx.map.getSource('ofm')); }); safe(() => this.age());
     const at = this.asOf(), late = !this.demo && at && t - at > 10 * MIN; if (late && !this.deaf && fair) { this.deaf = 1; this.told = t; this.say('No answer from the Weather Service for ten minutes. New warnings may be missing.', 1); } if (!late && at && this.deaf) { this.deaf = 0; this.say('Warnings are up to date again.', 1); }
     if ((this.deaf || this.short) && !(at && !late) && fair && t - this.told > 10 * MIN) { this.told = t; this.say(at ? 'New warnings are still not loading.' : 'The warnings are still not loading.', 1); }
     if (this.vague() && !this.hazy) { this.hazy = 1; this.say('Your position is only approximate.' + (this.barred() ? ' On the phone, allow the precise location for Hook Echo.' : ''), 1); }
@@ -186,7 +189,7 @@ export class Drive {
     else if (this.deny) { level = 0; head = 'Location is off'; sub = S.drive === 'phone' ? say('Turn it on for Hook Echo in Android settings', 'Allow it for this page in your browser') : this.off ? 'Switch it on in the settings of the phone' : 'Allow it all the time for Hook Echo on the phone'; }
     else if (!this.pos || this.pos.old) { level = 0; head = 'Finding your position'; sub = 'This can take a moment indoors'; }
     else if (calm && bad) { head = bad; sub = this.vague() && /position/.test(bad) ? this.barred() ? 'Allow the precise location for Hook Echo' : 'Waiting for a better one' : ctx.alerts.at || ctx.alerts.err ? 'Still trying' : 'One moment'; }
-    else if (calm) { const f = top && card(top, clock); head = none(F); sub = f ? eyes() ? [f.head, f.sub].filter(Boolean).join(', ') : brief(top, clock) : this.tracked() ? 'No strong storms around you' : ''; }
+    else if (calm) { const f = top && card(top, clock); head = none(F); sub = f ? eyes() ? [f.head, f.sub].filter(Boolean).join(', ') : brief(top, clock) : this.part ? 'Storms cannot be checked right now' : this.tracked() ? 'No strong storms around you' : ''; }
     else {      // the car's screen has room for one thing. Below it stands only what nobody may miss: a tornado warning nearby, and that something is not coming in
       ({ head, sub } = card(top, clock)); const rest = F.slice(1), more = S.drive === 'map' ? rest.filter(f => f.level > 1 && f.a && /^(Tornado|Extreme Wind)/.test(f.a.event)).slice(0, 1) : rest.slice(0, 2);
       for (const f of more) { const c = card(f, clock); L.push(eyes() ? [c.head, c.sub].filter(Boolean).join(' · ') : brief(f, clock)); } if (bad) L.push(bad);

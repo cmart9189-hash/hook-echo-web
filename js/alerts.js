@@ -1,6 +1,6 @@
 // National Weather Service watches, warnings and advisories.
-import { $, esc, net, clock, ago, settings, store, native, web, desk, say, shows, hand, toast, csv } from './util.js';
-import { bounds, distToPoly, inPoly, inverse, compass, MI } from './geo.js';
+import { $, esc, net, clock, ago, settings, store, native, web, desk, say, shows, hand, toast, csv, safe } from './util.js';
+import { bounds, distToPoly, inPoly, inverse, compass, outline, MI } from './geo.js';
 import * as ov from './overlays.js';
 import { S, ctx, sheet, closeSheet, tab, arrivals, pathTo, syncNative, setSite, nearest } from './app.js';
 
@@ -19,7 +19,7 @@ const kind = e => K[e] || (/Warning/.test(e) ? ['#ff9a6b', 48, e[0]] : /Watch/.t
 // CAN means called off early. EXP means it will be left to run out, so it still counts until its end time.
 const vtec = f => ((f.properties.parameters || {}).VTEC || [''])[0], over = f => /^\/?[A-Z]\.CAN\./.test(vtec(f)) || f.properties.messageType === 'Cancel';
 function parse(f) {
-  const p = f.properties, q = p.parameters || {}, one = k => q[k] && q[k][0], [c, rank, g] = kind(p.event), a = { id: p.id, event: p.event, name: p.event, c, rank, g, geom: f.geometry, area: p.areaDesc || '', part: areas(p.areaDesc || '', 2), head: p.headline, desc: p.description || '', instr: p.instruction || '', sent: Date.parse(p.sent), from: Date.parse(p.onset || p.effective || p.sent), end: Date.parse(p.ends || p.expires), loose: !p.ends && !!vtec(f), wfo: p.senderName, tags: [], hot: [] };
+  const p = f.properties, q = p.parameters || {}, one = k => q[k] && q[k][0], [c, rank, g] = kind(p.event), a = { id: p.id, event: p.event, name: p.event, c, rank, g, geom: outline(f.geometry), area: p.areaDesc || '', part: areas(p.areaDesc || '', 2), head: p.headline, desc: p.description || '', instr: p.instruction || '', sent: Date.parse(p.sent), from: Date.parse(p.onset || p.effective || p.sent), end: Date.parse(p.ends || p.expires), loose: !p.ends && !!vtec(f), wfo: p.senderName, tags: [], hot: [] };
   a.fips = ((p.geocode && p.geocode.SAME) || []).map(s => +s.slice(1)).filter(Boolean); a.zones = (p.geocode && p.geocode.UGC) || []; a.again = p.messageType === 'Update';
   const tt = one('tornadoDamageThreat'), td = one('tornadoDetection'), st = one('thunderstormDamageThreat'), ft = one('flashFloodDamageThreat');
   if (p.event === 'Tornado Warning') { if (tt === 'CATASTROPHIC') { a.name = 'Tornado Emergency'; a.c = '#ff4ee0'; a.rank = 100; } else if (tt === 'CONSIDERABLE') { a.name = 'Tornado Warning, PDS'; a.c = '#ff3a86'; a.rank = 98; } if (td) a.tags.push(td === 'OBSERVED' ? 'Tornado confirmed' : 'Radar indicated'); if (td === 'OBSERVED') a.hot.push('Tornado confirmed'); }
@@ -34,6 +34,9 @@ function parse(f) {
   return a;
 }
 
+// One that cannot be read must not take the others with it.
+const read = L => L.flatMap(f => safe(() => over(f) ? [] : [parse(f)]) || []);
+
 // Are both of them the same warning? One number can stand for several areas, each with a text of its own, so it has to be about the same counties too.
 const same = (a, b) => a.key === b.key && (a.id === b.id || !a.zones.length || a.zones.some(z => b.zones.includes(z)));
 const put = (id, h) => { const e = $(id); if (e && e._h !== h) e.innerHTML = e._h = h; };
@@ -46,14 +49,14 @@ export class Alerts {
   constructor() { this.list = []; this.all = null; this.mineAt = 0; this.blind = false; this.err = false; this.mine = new Map(); this.filter = 'severe'; this.old = null; this.at = 0; this.spot = null; this.shown = null; }
 
   async refresh() {
-    this.write(); if (this.busy) return; this.busy = true; const asked = Date.now(); let fresh = false, whole = false;      // on a slow line the answer is older than its last byte
+    safe(() => this.write()); if (this.busy) return; this.busy = true; const asked = Date.now(); let fresh = false, whole = false;      // on a slow line the answer is older than its last byte
     try {
-      const j = await net(API + '&event=' + SEVERE.map(encodeURIComponent).join(','), { timeout: 20000 }); this.list = j.features.filter(f => !over(f)).map(parse).filter(a => a.end > Date.now()); this.at = asked; this.err = false; fresh = true; this.newer(); this.draw(); if (ctx.paths) ctx.paths.hear(j.features);
+      const j = await net(API + '&event=' + SEVERE.map(encodeURIComponent).join(','), { timeout: 20000 }); this.list = read(j.features).filter(a => a.end > Date.now()); this.at = asked; this.err = false; fresh = true; safe(() => this.newer()); safe(() => this.draw()); safe(() => ctx.paths && ctx.paths.hear(j.features));
       if (this.filter === 'all' || settings.layers.advisories || this.shown && !this.shown.a.ph && !SEVERE.includes(this.shown.a.event)) { await this.refreshAll(); whole = true; }      // the page of a lesser one goes by the list of all
     } catch { this.err = true; }
-    const was = this.whose(); await this.checkMine(); this.busy = false; if (this.whose() !== was) this.refresh(); this.renew(fresh, whole); this.draw(); if (ctx.odds) ctx.odds.turn(); if (shows('alerts')) this.page(true);
+    const was = this.whose(); try { await this.checkMine(); } catch (e) { console.error(e); this.blind = true; } this.busy = false; if (this.whose() !== was) this.refresh(); for (const f of [() => this.renew(fresh, whole), () => this.draw(), () => ctx.odds && ctx.odds.turn(), () => shows('alerts') && this.page(true)]) safe(f);
   }
-  async refreshAll() { const j = await net(API + '&region_type=land', { timeout: 30000, cache: 120 }); this.all = j.features.filter(f => !over(f)).map(parse).filter(a => a.end > Date.now()); }
+  async refreshAll() { const j = await net(API + '&region_type=land', { timeout: 30000, cache: 120 }); this.all = read(j.features).filter(a => a.end > Date.now()); }
 
   whose() { return this.places().map(p => p.lat + ',' + p.lon).join(); }
   // The last answer for the place where the phone is, if it still holds for this one. Counties are large, so a few miles do not matter.
@@ -63,7 +66,7 @@ export class Alerts {
   async checkMine() {
     const P = this.places(), key = p => p.lat + ',' + p.lon, was = this.got || new Map(), got = new Map(), blind = new Set();
     const asked = Date.now(); await Promise.all(P.map(async p => {
-      try { const j = await net(`https://api.weather.gov/alerts/active?status=actual&message_type=alert,update&point=${p.lat},${p.lon}`, { timeout: 15000 }), r = { t: asked, lat: p.lat, lon: p.lon, L: j.features.filter(f => !over(f)).map(parse) }; got.set(key(p), r); if (p.n === 'your location') this.spot = r; }
+      try { const j = await net(`https://api.weather.gov/alerts/active?status=actual&message_type=alert,update&point=${p.lat},${p.lon}`, { timeout: 15000 }), r = { t: asked, lat: p.lat, lon: p.lon, L: read(j.features) }; got.set(key(p), r); if (p.n === 'your location') this.spot = r; }
       catch { blind.add(p); const o = was.get(key(p)) || p.n === 'your location' && this.around(p); if (o) got.set(key(p), o); }
     }));
     const m = new Map(), now = Date.now(); this.got = got; this.blind = blind.size > 0; this.mineAt = Math.min(...P.map(p => (got.get(key(p)) || { t: 0 }).t));
@@ -103,7 +106,7 @@ export class Alerts {
     const get = async ([ph, h]) => {                                // false: not all of it is there
       const [j, T] = await Promise.all([net(`${IEM}api/1/vtec/sbw_interval.geojson?begints=${day(a - h * 36e5)}&endts=${day(b)}&only_new=false&ph=${ph}`, o).catch(() => null), tag()]); if (!mine()) return true; if (!j) return false;
       const e = N[ph], [c, rank, g] = K[e], at = s => Date.parse(s.slice(0, 19) + 'Z'), yes = s => s === 'True';
-      this.hist = [...this.hist.filter(w => w.ph !== ph), ...j.features.filter(f => f.geometry && f.properties.significance === 'W' && f.properties.status !== 'CAN').map(f => {
+      this.hist = [...this.hist.filter(w => w.ph !== ph), ...j.features.filter(f => outline(f.geometry) && f.properties.significance === 'W' && f.properties.status !== 'CAN').map(f => {
         const p = f.properties, w = p.wfo.slice(-3), q = T && T.get(key(p.wfo, ph, p.eventid, p.utc_polygon_begin)) || {}, em = yes(q.is_emergency), pds = ph === 'TO' && q.damagetag === 'CONSIDERABLE', to = at(p.utc_polygon_end), end = at(p.utc_expire), on = to - end > 6e5;      // on: a flood warning that was extended. A few minutes past the end are only the time it took to say that it was over
         return { id: 'o' + w + ph + p.eventid, ph, on, event: e, name: em ? e.replace('Warning', 'Emergency') : e + (pds ? ', PDS' : ''), c: em ? '#ff4ee0' : pds ? '#ff3a86' : c, rank: em ? { TO: 100, SV: 90, FF: 94 }[ph] : pds ? 98 : rank, g, geom: f.geometry, area: '', desc: '', instr: '', sent: at(p.utc_issue), end: on ? to : end, from: at(p.utc_polygon_begin), to: on ? to : Math.min(to, end), wfo: 'NWS ' + w, tags: [+q.hailtag && +q.hailtag + ' in hail', +q.windtag && +q.windtag + ' mph wind', q.tornadotag].filter(Boolean), hot: [], fips: [] };
       })]; for (const w of [...this.hist].sort((x, y) => y.from - x.from)) if (w.on) w.end = Math.max(w.end, ...this.hist.filter(x => x.id === w.id && Math.abs(x.from - w.to) < 6e5).map(x => x.end));      // by its next outline it had a later end
@@ -195,7 +198,7 @@ export class Alerts {
       <div class="btns"><button class="btn alt" data-x="testAlert">Send a test</button></div>` : ''}<p class="mute small" style="margin-top:16px">Treat this as an extra pair of eyes. ${web ? web.watch.says.end : 'It needs a data connection and can miss or delay a warning'}, so keep your phone's built-in emergency alerts on and a weather radio handy.</p>`);
     b.onclick = e => {
       const k = e.target.closest('[data-k]'), x = e.target.closest('[data-x]');
-      if (k) { c[k.dataset.k] = !c[k.dataset.k]; store.set('push', c); syncNative(); if (k.dataset.k === 'on') { if (c.on && (web || !st.notify)) guard.askNotify(); this.pushSheet(); this.page(true); } else k.setAttribute('aria-checked', c[k.dataset.k]); }
+      if (k) { const on = !c[k.dataset.k], now = { ...c, ...store.get('push', {}) }, other = Object.keys(c).some(x => now[x] !== c[x]); Object.assign(c, now, { [k.dataset.k]: on }); store.set('push', c); syncNative(); if (other) this.pushSheet(); if (k.dataset.k === 'on') { if (c.on && (web || !st.notify)) guard.askNotify(); this.pushSheet(); this.page(true); } else k.setAttribute('aria-checked', c[k.dataset.k]); }
       if (x) { guard[x.dataset.x](); if (x.dataset.x === 'testAlert') toast(web && !web.watch.shown() ? 'Test sent. Without notifications there is only the sound' : 'Test sent'); }
     };
     window.onNative = () => { if ($('#sheet').classList.contains('on') && $('#sheet-t').textContent === say('Phone alerts', 'Warnings for you')) this.pushSheet(); };
