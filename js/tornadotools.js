@@ -51,8 +51,8 @@ export class TornadoTools {
   }
   write(L, P) {
     this.put('#x-note', this.note());
-    const s = P[0], W = this.W, few = W.length > MOST ? W.slice(0, MOST - 1) : W;
-    this.put('#x-ai', s ? `<span style="color:${LEVELS[s.level].c}">${LEVELS[s.level].n}, ${percent(s)}%</span>, ${esc(ctx.finder.where(s))} at ${ctx.finder.time(L)}${P.length > 1 ? `, and ${P.length - 1} more` : ''}` : TOOLS[0].s);
+    const s = P[0], rest = s ? P.filter(q => q.level >= Math.min(1, s.level)).length - 1 : 0, W = this.W, few = W.length > MOST ? W.slice(0, MOST - 1) : W;
+    this.put('#x-ai', s ? `<span style="color:${LEVELS[s.level].c}">${LEVELS[s.level].n}, ${percent(s)}%</span>, ${esc(ctx.finder.where(s))} at ${ctx.finder.time(L)}${rest ? `, and ${rest} more` : ''}` : TOOLS[0].s);
     const z = ctx.size && ctx.size.say(P); this.put('#x-size', z ? `<span style="color:${z.c}">${z.t}</span>, ${esc(ctx.finder.where(z.s))}${z.n ? `, and ${z.n} more` : ''}` : settings.layers.tornado ? TOOLS[1].s : 'Goes by the AI tornado ID, which is off.' + more('About it'));
     const box = $('#x-now'), h = box && box.offsetHeight, at = document.activeElement && document.activeElement.closest && document.activeElement.closest('#x-now [data-w]'), was = at && this.few && this.few[+at.dataset.w];
     this.put('#x-now', W.length ? `<h3 class="h">In effect ${this.view === 'site' ? 'near ' + this.engine.site : 'in the area of this map'}</h3>${few.map((a, i) => `<button class="row" data-w="${i}"><span class="glyph" style="background:${a.c}">${a.g}</span><span class="g"><b>${esc(a.name)}</b><small>For ${esc(a.part)}, until ${clock(a.end)}</small></span>${next}</button>`).join('')}${W.length > few.length ? `<button class="row" data-x="all"><span class="g"><b>${W.length - few.length} more tornado warnings</b></span>${next}</button>` : ''}<h3 class="h">Tools</h3>` : ''); this.few = few;

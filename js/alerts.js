@@ -64,7 +64,7 @@ export class Alerts {
     try {
       if (this.spare || this.err) fresh = await this.second(asked);      // once the server has failed nothing waits for it any more: it may hang. It is asked all the same, and as soon as it answers, however slowly, its own list counts
       try {
-        const j = await net(API + '&event=' + SEVERE.map(encodeURIComponent).join(','), { timeout: 20000 }); this.list = join(read(j.features), this.list, true).filter(a => a.end > Date.now()); this.at = this.nws = asked; this.spare = 0; this.err = false; fresh = true; safe(() => this.newer()); safe(() => this.draw()); safe(() => ctx.paths && ctx.paths.hear(j.features));
+        const j = await net(API + '&event=' + SEVERE.map(encodeURIComponent).join(','), { timeout: 20000 }); this.list = join(read(j.features), this.list, true).filter(a => a.end > Date.now()); this.at = this.nws = asked; this.spare = 0; this.err = false; fresh = true; safe(() => this.newer()); safe(() => this.draw()); safe(() => ctx.paths && ctx.paths.hear(j.features)); safe(() => ctx.finder && ctx.finder.heed());
         if (this.filter === 'all' || settings.layers.advisories || this.shown && !this.shown.a.ph && !SEVERE.includes(this.shown.a.event)) whole = await this.refreshAll().then(() => true, () => false);      // the page of a lesser one goes by the list of all
       } catch { this.err = !fresh; if (fresh === undefined) fresh = await this.second(asked); }
       was = this.whose(); await this.checkMine();
@@ -74,7 +74,7 @@ export class Alerts {
   // The Weather Service's server does not answer, so its warnings come over the other line. What that one does not have, like the watches, stays as it was until its time is over.
   async second(asked) {
     const L = await backup(), now = Date.now(); if (!L) { this.spare = 0; return false; } asked = Math.min(asked, since());      // it may be the list of half a minute ago
-    this.list = [...join(read(L), this.list, false), ...this.list.filter(a => !HAS.has(a.event))].filter(a => a.end > now); this.at = this.spare = asked; this.err = false; safe(() => this.sum()); safe(() => this.newer()); safe(() => this.draw()); return true;
+    this.list = [...join(read(L), this.list, false), ...this.list.filter(a => !HAS.has(a.event))].filter(a => a.end > now); this.at = this.spare = asked; this.err = false; safe(() => this.sum()); safe(() => this.newer()); safe(() => this.draw()); safe(() => ctx.finder && ctx.finder.heed()); return true;
   }
   async refreshAll() {
     const old = Date.now() - 12e4; try { const j = await net(API + '&region_type=land', { timeout: 30000, cache: 120 }); this.all = read(j.features).filter(a => a.end > Date.now()); this.allAt = old; this.lack = false; } catch (e) { this.lack = true; throw e; }      // it may be the answer of two minutes ago
@@ -143,7 +143,7 @@ export class Alerts {
         const p = f.properties, w = p.wfo.slice(-3), q = T && T.get(key(p.wfo, ph, p.eventid, p.utc_polygon_begin)) || {}, em = yes(q.is_emergency), pds = ph === 'TO' && q.damagetag === 'CONSIDERABLE', to = at(p.utc_polygon_end), end = at(p.utc_expire), on = to - end > 6e5;      // on: a flood warning that was extended. A few minutes past the end are only the time it took to say that it was over
         return { id: 'o' + w + ph + p.eventid, ph, on, event: e, name: em ? e.replace('Warning', 'Emergency') : e + (pds ? ', PDS' : ''), c: em ? '#ff4ee0' : pds ? '#ff3a86' : c, rank: em ? { TO: 100, SV: 90, FF: 94 }[ph] : pds ? 98 : rank, g, geom: f.geometry, area: '', desc: '', instr: '', sent: at(p.utc_issue), end: on ? to : end, from: at(p.utc_polygon_begin), to: on ? to : Math.min(to, end), wfo: 'NWS ' + w, tags: [+q.hailtag && +q.hailtag + ' in hail', +q.windtag && +q.windtag + ' mph wind', q.tornadotag].filter(Boolean), hot: [], fips: [] };
       })]; for (const w of [...this.hist].sort((x, y) => y.from - x.from)) if (w.on) w.end = Math.max(w.end, ...this.hist.filter(x => x.id === w.id && Math.abs(x.from - w.to) < 6e5).map(x => x.end));      // by its next outline it had a later end
-      this.kinds.add(ph); this.scan(); if (ctx.odds) ctx.odds.turn(); return !!T;
+      this.kinds.add(ph); this.scan(); if (ctx.odds) ctx.odds.turn(); if (ctx.finder) ctx.finder.heed(); return !!T;
     };
     let todo = [['TO', 2], ['SV', 2], ['FF', 8]];
     for (let n = 0; todo.length && n < 20; n++) {                   // the line may be down for a while

@@ -267,7 +267,7 @@
     if (ref) {
       const R = ref.m.REF, thr = 15 * R.scale + R.offset, ratio = ref.n / s.n, w = R.ng;
       for (let r = 0; r < s.n; r++) {
-        const rr = Math.floor((r + 0.5) * ratio) * w;
+        const e = Math.floor((r + 0.5) * ratio), rr = e * w; if (!ref.seen[e] && !R.data.subarray(rr, rr + w).some(v => v)) continue;      // in old scans rays of the echo are missing here and there: there nobody knows how strong it is, and the wind counts all the same
         for (let g = 0; g < ng; g++) {
           const q = Math.round((U.r0 + g * U.dr - R.r0) / R.dr);
           if (q < 0 || q >= w || R.data[rr + q] < thr) ok[r * ng + g] = 0;

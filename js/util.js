@@ -32,13 +32,14 @@ const saved = store.get('settings', {}), usual = {
   stormAuto: true, stormDir: 240, stormKt: 30,
   layers: { warnings: true, watches: true, advisories: false, cells: true, mds: true, reports: false, lightning: false, outlook: false, sites: true, rings: false, roads: true, counties: true, metars: true, tornado: true, size: true, odds: true, paths: true, fronts: true },
   metars: { t: true, td: true, wind: true, gust: true, wx: true, vis: false, ceil: false, p: false, rh: false, feel: false, id: false, cat: true },      // what stands next to each airport
-  tornado: { from: 1 },                                             // which findings are marked: 1 any strong rotation, 2 likely tornadoes only
+  tornado: { least: .5 },                                           // which findings are marked: .25 the faintest signs too, .5 weak ones, 1 rotation, 2 likely tornadoes only
   odds: { by: 'tor', from: 0 },                                     // NOAA's odds for every storm: of a tornado, hail (hail) or wind (wind), and from which chance on
   paths: { from: 0 },                                               // which possible tornado paths are drawn: all, or from which chance on
   wind: { radar: true, satellite: false, models: true, from: 'both', level: '10m', sky: '10m', over: 'auto', rel: 'auto', colour: 'white', amount: 1 },
 };
 export const settings = { ...usual, ...saved, layers: { ...usual.layers, ...saved.layers }, play: { ...usual.play, ...saved.play }, split: { ...usual.split, ...saved.split }, wind: { ...usual.wind, ...saved.wind }, tornado: { ...usual.tornado, ...saved.tornado }, odds: { ...usual.odds, ...saved.odds }, paths: { ...usual.paths, ...saved.paths }, metars: { ...usual.metars, ...saved.metars } };
 if (!/^(tor|hail|wind)$/.test(settings.odds.by)) settings.odds.by = usual.odds.by;
+if (saved.tornado && saved.tornado.from === 2 && !saved.tornado.least) settings.tornado.least = 2;      // chosen before version 2.6, which could mark only everything it had or the likely ones
 // The browser version may be open in two windows. Only what was changed in this one is written, over what the other one has written meanwhile. base: the settings as this window last read or wrote them.
 const plain = x => !!x && typeof x === 'object' && !Array.isArray(x), same = (a, b) => JSON.stringify(a) === JSON.stringify(b), copy = x => JSON.parse(JSON.stringify(x)); let base = copy(settings);
 export const blend = (mine, was, now) => {

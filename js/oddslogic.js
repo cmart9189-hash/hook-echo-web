@@ -91,8 +91,8 @@ export function facts(s, unit = 'mph') {                            // what NOAA
   if (k.lcl) F.push(['Cloud base', `About ${(Math.round(k.lcl / FT / 100) * 100).toLocaleString('en-US')} ft${k.lcl < 500 && s.tor >= 1 ? ', low, as tornadoes like it' : ''}`]); return F;
 }
 // How strong the strongest tornado within the hour would be, if there is one, from five of NOAA's numbers. These are the shear, the wind at 3,000 to 10,000 ft (both in knots), the rotation, the storm's fuel where hail grows, and how high the radars' beams are there (1,000 ft).
-// Fitted on 15,600 looks at storms that went on to make a rated tornado, October 2020 to December 2025, and tested on 5,000 looks on other days (tools/odds/strength.py). The odds of the ratings that came out of it are, a step of 2.62 up, those of the AI's score, so what comes out here is such a score too, and one curve makes a wind of both.
-const MIGHT = { shear: .01854, wind: .03551, spin: .9168, fuel: .05592, up: .08573, step: 2.62 };
+// Fitted on 15,600 looks at storms that went on to make a rated tornado, October 2020 to December 2025, and tested on 5,000 looks on other days (tools/odds/strength.py). The odds of the ratings that came out of it are, a step of 2.4 up, those of the AI's score, so what comes out here is such a score too, and one curve makes a wind of both.
+const MIGHT = { shear: .01854, wind: .03551, spin: .9168, fuel: .05592, up: .08573, step: 2.4 };
 export function strength({ k }) {
   if ([k.shear, k.wind, k.spin, k.fuel, k.up].includes(null)) return null; const x = MIGHT.shear * k.shear + MIGHT.wind * k.wind + MIGHT.spin * Math.log(Math.max(0, k.spin) + .002) + MIGHT.fuel * Math.sqrt(Math.max(0, k.fuel)) + MIGHT.up * Math.min(20, Math.max(0, k.up)); return grade((x + MIGHT.step) / EF.slope);
 }

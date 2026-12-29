@@ -34,6 +34,15 @@ export function fromText(text) {
   } return out;
 }
 
+// From when to when each outline of a warning was the one that counted: until the next message about it, or until its end. L: the messages. [{ k: its office and number, a, b, g: the outline }, …]
+export function outlines(L) {
+  const M = new Map(), out = [], over = m => m.act === 'CAN' || m.act === 'EXP'; for (const m of L) M.set(m.k, [...(M.get(m.k) || []), m]);
+  for (const l of M.values()) {
+    const T = [...new Set(l.map(m => m.at))].sort((a, b) => a - b), is = t => l.find(m => m.at === t && !over(m) && m.poly), gone = t => l.some(m => m.at === t && m.act === 'CAN') && !l.some(m => m.at === t && !over(m));      // often only a part of its area is let go
+    T.forEach((t, i) => { const m = is(t), next = T.slice(i + 1).find(u => is(u) || gone(u)); if (m && !gone(t)) out.push({ k: m.k.replace(/\.\d+$/, ''), a: t, b: Math.min(m.end, next || m.end), g: { type: 'Polygon', coordinates: [m.poly] } }); });
+  } return out;
+}
+
 // All messages of one warning together: { k, from, end, P: the storm's places, T: [[when, level], …], G: [[when, area], …] }
 export function events(L) {
   const M = new Map(), out = [], over = m => m.act === 'CAN' || m.act === 'EXP', stays = new Set(L.filter(m => !over(m)).map(m => m.k + m.at)); for (const m of [...L].sort((a, b) => a.at - b.at)) {

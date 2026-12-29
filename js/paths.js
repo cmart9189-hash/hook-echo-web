@@ -48,7 +48,7 @@ class Shelf {
 export class Paths {
   constructor(map, engine) {
     const now = Date.now(), past = t => t > now + HOUR ? now - 30 * DAY : t, G = store.get('paths.got', []), end = past(Math.max(0, ...G.map(g => g[1] * MIN)));      // later than now: the clock of the phone was ahead when it was written, so nothing it says about the last weeks can be trusted
-    Object.assign(this, { map, engine, view: null, shelf: new Shelf(), msgs: new Map(), chain: new Map(), got: new Map(), maps: new Map(), base: new WeakMap(), jobs: {}, rep: null, seed: null, page: null, list: null, n: 0, rev: 0, key: '', key2: '', seen: -1, heard: 0, born: Date.now(), real_: new Map(), own_: new Map(), told: 0, drawn: new Map(), parts: new WeakMap(), names: new Map() });      // n: goes up with every change, rev: when a report or a survey has come in
+    Object.assign(this, { map, engine, view: null, shelf: new Shelf(), msgs: new Map(), chain: new Map(), got: new Map(), maps: new Map(), base: new WeakMap(), jobs: {}, rep: null, seed: null, page: null, list: null, n: 0, rev: 0, key: '', key2: '', seen: -1, heard: 0, upto: 0, born: Date.now(), real_: new Map(), own_: new Map(), told: 0, drawn: new Map(), parts: new WeakMap(), names: new Map() });      // n: goes up with every change, rev: when a report or a survey has come in
     this.marks = store.get('paths.ai', []); this.loose = store.get('paths.loose', []).map(P.unpackReport); this.svy = store.get('paths.svy', []).map(P.unpackSurvey); this.svyat = past(store.get('paths.svyat', 0)); this.repat = past(store.get('paths.repat', 0)) || UPTO;      // the reports known when the app was made came with it
     this.spans = G.map(g => [g[0], Math.min(g[1], Math.round(end / MIN))]).filter(g => g[1] > g[0]);
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.shelf.save(); });
@@ -75,13 +75,13 @@ export class Paths {
   }
   // The messages of the last three days about tornado warnings, and from then on what is new. The Weather Service keeps them for a week.
   async messages() {
-    const now = Date.now(), all = Math.abs(now - this.heard) > 12 * HOUR, L = await this.ask(all ? now - 72 * HOUR : this.heard - 15 * MIN); this.heard = now; this.take(L); this.build(); this.covered(now - KEEP, now);
+    const now = Date.now(), all = Math.abs(now - this.heard) > 12 * HOUR, L = await this.ask(all ? now - 72 * HOUR : this.heard - 15 * MIN); this.heard = this.upto = now; this.take(L); if (ctx.finder) ctx.finder.heed(); this.build(); this.covered(now - KEEP, now);
   }
   async ask(since) { const out = []; let u = API + new Date(since).toISOString().slice(0, 19) + 'Z'; for (let n = 0; n < 6 && u; n++) { const j = await net(u, { timeout: 25000 }), L = j.features; if (!Array.isArray(L)) throw new Error('no list'); out.push(...L.map(P.fromApi).filter(Boolean)); u = L.length >= 500 && j.pagination && /^https:\/\/api\.weather\.gov\//.test(j.pagination.next) ? j.pagination.next : ''; } return out; }
   covered(a, b) { const kept = this.shelf.save(), M = []; for (const g of [...this.spans, [Math.round(a / MIN), Math.round(b / MIN)]].sort((p, q) => p[0] - q[0])) { const l = M[M.length - 1]; if (l && g[0] <= l[1] + 1) l[1] = Math.max(l[1], g[1]); else M.push([...g]); } this.spans = M; if (kept) store.set('paths.got', M); }      // from when to when there is nothing left to ask for
   take(L) { let n = 0; for (const m of L) { const k = [m.k, m.act, m.at, m.end, m.p ? m.p.t : 0].join(); if (!this.msgs.has(k)) { this.msgs.set(k, m); n++; } } return n; }
-  hear(features) {                                                  // the alerts are asked for every minute anyway (alerts.js), so a storm that is going on is always up to date
-    if (!this.heard || radio) return; this.told = Date.now(); const L = features.filter(f => f.properties.event === 'Tornado Warning').map(P.fromApi).filter(Boolean), K = new Set(L.map(m => m.k)); if (this.take(L)) this.build();
+  hear(features) {                                                  // the alerts are asked for every minute anyway (alerts.js), so a storm that is going on is always up to date. upto: until when no message is missing. After a pause of the app the list has only the last one of each warning
+    if (!this.heard || radio) return; const now = this.told = Date.now(); if (Math.abs(now - this.upto) < 5 * MIN) this.upto = now; const L = features.filter(f => f.properties.event === 'Tornado Warning').map(P.fromApi).filter(Boolean), K = new Set(L.map(m => m.k)); if (this.take(L)) { if (ctx.finder) ctx.finder.heed(); this.build(); }
     if ([...this.chain.values()].some(c => c.T.length && c.end > this.told + MIN && !c.K.some(k => K.has(k.split('.').slice(0, 3).join('.'))))) { this.now('msg'); this.load(); }      // a warning that should still be there is not: it was called off
   }
   async table(when, cache) { const t = await net(spotted(when), { as: 'text', timeout: 40000, cache }); if (!/^VALID,/.test(t)) throw new Error('no table'); return P.reports(t); }
@@ -127,7 +127,7 @@ export class Paths {
   // What the AI tornado ID saw in the scans of the last days, also in those that were looked at again later.
   note() {
     const F = ctx.finder; if (!F || F.n === this.seen) return; this.seen = F.n; const from = Date.now() - REDO, site = this.engine.site; let L = this.marks.filter(m => m[0] > from), news = false;
-    for (const k of F.looks) { if (k.t < from) continue; const M = k.spots.filter(s => s.level > 0).map(s => [Math.round(k.t), +s.lat.toFixed(4), +s.lon.toFixed(4), sure(s), s.level, site]), old = L.filter(m => m[5] === site && Math.abs(m[0] - k.t) < 2e4); if (JSON.stringify(old) === JSON.stringify(M)) continue; L = [...L.filter(m => !old.includes(m)), ...M]; news = true; }
+    for (const k of F.looks) { if (k.t < from) continue; const M = k.spots.filter(s => s.level >= 1).map(s => [Math.round(k.t), +s.lat.toFixed(4), +s.lon.toFixed(4), sure(s), s.level, site]), old = L.filter(m => m[5] === site && Math.abs(m[0] - k.t) < 2e4); if (JSON.stringify(old) === JSON.stringify(M)) continue; L = [...L.filter(m => !old.includes(m)), ...M]; news = true; }
     if (news) { this.marks = L.sort((a, b) => a[0] - b[0]); store.set('paths.ai', this.marks); this.build(); }
   }
   // Along the ridge of the strongest rotation. NOAA has a map of it for every hour, the size of a photo, and it is worth one only when it is over. On Wi-Fi all paths get theirs, on mobile data only the one whose page is open. After three failures an hour is left alone for ten minutes.

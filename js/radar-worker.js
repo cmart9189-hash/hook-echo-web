@@ -251,7 +251,7 @@ const ops = {
   // Where the tornado finder sees something in the lowest tilt, and how sure it is.
   async tornado({ vol, pick = 'first', at = 0, not = [] }) {
     const v = await use(vol), o = v && v.low(pick, at, not); if (!o) return { need: true }; if (o.known) return o; const { s, sw, sure, far, info } = o;
-    await others(); const S = TOR.scene(L2, sw, s); await others(); const L = TOR.find(S); await others();
+    await others(); const S = TOR.scene(L2, sw, s); await others(); const L = TOR.find(S); let t = 0; for (const c of L) { if (Date.now() - t > 20) { await others(); t = Date.now(); } c.z = TOR.score(S, c); } await others();
     return { num: s.num, t: s.start, end: s.end, elev: s.elev, cc: !!S.RHO, spots: TOR.judge(S, L), sure, far, info };
   },
   // Which pieces of a live scan hold its lowest long-range cuts, all that drive mode shows. The first piece tells the order of the cuts, and every piece after it brings 120 rays.
