@@ -218,7 +218,15 @@ export function unpack(L) { const [id, k, a, b, o, p, r, x, z, v, h, w = 0] = L,
 export const keyed = s => { s.key = `S${Math.round(s.t / MIN)}.${Math.round(s.lat * 1e3)}`; return s; };      // its name on the map and in the archive
 export const packReport = r => [Math.round(r.t / MIN), r.lat, r.lon, r.at, r.st, r.who, short(r.txt), ...(r.ef >= 0 ? [r.ef] : [])], unpackReport = l => ({ t: l[0] * MIN, lat: l[1], lon: l[2], at: l[3], st: l[4], who: l[5], txt: l[6], ...(l.length > 7 ? { ef: l[7] } : {}) });
 const SURVEY = ['lat', 'lon', 'lat2', 'lon2', 'ef', 'mph', 'mi', 'yd', 'dead', 'hurt', 'name', 'at', 'st', 'to', 'st2', 'id'];
-export const packSurvey = s => [Math.round(s.t / MIN), Math.round((s.end - s.t) / MIN), ...SURVEY.map(k => s[k])], unpackSurvey = l => keyed({ t: l[0] * MIN, end: (l[0] + l[1]) * MIN, ...Object.fromEntries(SURVEY.map((k, i) => [k, l[i + 2]])) });
+// was: only with those that NOAA's final records have otherwise than the team's statement did (tools/paths/records.mjs): [[the tornado as the statement had it: [its minute, its minutes on the ground, lat, lon, lat2, lon2], and if it was told as two, the other one: […, its statement]], { what has been changed: how it was }]
+export const packSurvey = s => [Math.round(s.t / MIN), Math.round((s.end - s.t) / MIN), ...SURVEY.map(k => s[k]), ...(s.was ? [s.was] : [])], unpackSurvey = l => keyed({ t: l[0] * MIN, end: (l[0] + l[1]) * MIN, ...Object.fromEntries(SURVEY.map((k, i) => [k, l[i + 2]])), ...(l[18] ? { was: l[18] } : {}) });
+export const told = s => s.was ? s.was[0].map(([m, n, lat, lon, lat2, lon2, id = s.id]) => ({ ...s, t: m * MIN, end: (m + n) * MIN, lat, lon, lat2, lon2, id })) : [s], record = s => /-(?:SE|DAT)\d/.test(s.id || '');      // told: as its statements had it. record: whether it is known from NOAA's records only, not from a statement
+// What was changed, in words: The survey team's statement had …
+export function former(s) {
+  if (!s.was) return ''; const w = s.was[1]; if (s.was[0].length > 1) return Object.keys(w).length ? `The survey teams' statements had it as two tornadoes. By NOAA's records it was one, and the numbers here are for all of it.` : '';
+  const h = 't' in w ? (w.t * MIN - s.t) / HOUR : 0, many = (n, one, more) => n === 1 ? one : `${['two', 'three'][n - 2] || n} ${more}`, off = h > 0 ? 'later' : 'earlier', mi = w.mi && +w.mi.toFixed(w.mi < 1 ? 2 : 1), L = [Math.abs(h) > 12 ? `a date ${many(Math.max(1, Math.round(Math.abs(h) / 24)), 'one day', 'days')} ${off}` : Math.abs(h) > .6 ? `a time ${many(Math.round(Math.abs(h)), 'an hour', 'hours')} ${off}` : '', w.ef >= 0 ? `an EF${w.ef}` : w.ef === -1 ? 'no rating' : '', w.mph ? `${w.mph} mph` : '', mi ? `${mi} mile${mi === 1 ? '' : 's'}` : '', w.yd ? `a width of ${w.yd} yard${w.yd === 1 ? '' : 's'}` : ''].filter(Boolean);
+  return L.length ? `The survey team's statement had ${L.length > 1 ? L.slice(0, -1).join(', ') + ' and ' + L[L.length - 1] : L[0]}. The numbers here are from NOAA's final records.` : '';
+}
 
 /* ---------- tornado reports ---------- */
 const table = t => { const [h, ...L] = t.trim().split(/\r?\n/).map(l => l.split(',')); return L.filter(l => l.length === h.length).map(l => Object.fromEntries(h.map((k, i) => [k, l[i]]))); };
@@ -278,13 +286,14 @@ export const aside = (s, lat, lon) => { const F = flat(lat, lon), [x, y] = F.xy(
 // The same tornado comes in several texts: with each update, and from both offices where it crossed the border between them. The last word counts. L: the oldest first
 // Two that stand in the same text are two tornadoes, however close they are, unless it says the very same thing twice. base: a list they are to be added to, which has been through this already. done: so has L, and none of it is about the same tornado as another
 export function merge(L, base = [], done = false) {
-  const out = [...base], free = done && new Set(base), from = s => s.id.slice(13, 17), near = (o, s) => miles(o.lat, o.lon, s.lat, s.lon), ends = (o, s) => miles(o.lat2, o.lon2, s.lat2, s.lon2), named = (o, s) => !!o.name && o.name === s.name, along = (a, b) => Math.max(aside(b, a.lat, a.lon), aside(b, a.lat2, a.lon2));
-  const same = (o, s) => {
-    const m = Math.abs(o.t - s.t) / MIN, d = near(o, s); if (o.id && o.id === s.id) return m < 25 && d < .1 && ends(o, s) < .1; if (m < 25 && (from(o) === from(s) ? d < 2.5 || named(o, s) && d < 12 : d < .8)) return true;
-    return m < 25 * 60 && (d < .3 && ends(o, s) < .3 || d < 2.5 && named(o, s) && from(o) === from(s)) || s.t < o.end + 10 * MIN && o.t < s.end + 10 * MIN && Math.min(along(o, s), along(s, o)) < 1.2;      // the time put right later, by an hour or a day, or two told as one
+  const out = [...base], free = done && new Set(base), from = s => s.id.slice(13, 17), near = (o, s) => miles(o.lat, o.lon, s.lat, s.lon), ends = (o, s) => miles(o.lat2, o.lon2, s.lat2, s.lon2), named = (o, s) => !!o.name && o.name === s.name, along = (a, b) => Math.max(aside(b, a.lat, a.lon), aside(b, a.lat2, a.lon2)), touch = (a, b) => Math.min(aside(a, b.lat, b.lon), aside(a, b.lat2, b.lon2), aside(b, a.lat, a.lon), aside(b, a.lat2, a.lon2));      // touch: how close the lines of two come to each other
+  const same = (o, s) => o.was ? [o, ...told(o)].some(o => match(o, s)) : match(o, s), match = (o, s) => {
+    const m = Math.abs(o.t - s.t) / MIN, d = near(o, s); if (o.id && o.id === s.id) return m < 25 && d < .1 && ends(o, s) < .1; if (m < 25 && (d < .8 || from(o) === from(s) && (named(o, s) ? d < 12 : d < 2.5 && touch(o, s) < 1))) return true;
+    return m < 25 * 60 && (d < .3 && ends(o, s) < .3 || d < 2.5 && named(o, s) && from(o) === from(s)) || s.t < o.end + 4 * MIN && o.t < s.end + 4 * MIN && Math.min(along(o, s), along(s, o)) < 1.2;      // the time put right later, by an hour or a day, or two told as one
   };
   for (const s of L) {
-    const C = (free ? [...free] : out).filter(o => same(o, s)).map(o => [near(o, s) + Math.abs(o.t - s.t) / MIN / 10 + (named(o, s) ? 0 : .5), o]).sort((a, b) => a[0] - b[0]); if (!C.length) { out.push(s); continue; } const o = C[0][1]; if (s.id && o.id && s.id.slice(0, 12) < o.id.slice(0, 12)) continue;      // an older text that comes once more
+    const C = (free ? [...free] : out).filter(o => same(o, s)).map(o => [Math.min(...(o.was ? [o, ...told(o)] : [o]).map(q => near(q, s) + Math.abs(q.t - s.t) / MIN / 10)) + (named(o, s) ? 0 : .5), o]).sort((a, b) => a[0] - b[0]); if (!C.length) { out.push(s); continue; } const o = C[0][1]; if (s.id && o.id && told(o).some(q => s.id.slice(0, 12) < q.id.slice(0, 12) || free && s.id === q.id)) continue;      // an older text that comes once more, or the very one that base has it from
+    if (o.was && o.was[0].length > 1 && !told(o).every(q => along(q, s) < 1.2)) continue;      // told as two, and this is about one half only: the whole stays
     out[out.indexOf(o)] = s; if (free) free.delete(o); for (const [, x] of C.slice(1)) if (x.id !== s.id && (near(x, s) < .3 && (ends(x, s) < .3 || named(x, s)) || x.id !== o.id && along(x, s) < .6)) {      // it was told once more, or has turned out to be a part of this one
       out.splice(out.indexOf(x), 1); if (free) free.delete(x); }
   } return out;
