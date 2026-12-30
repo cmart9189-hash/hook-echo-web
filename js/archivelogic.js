@@ -2,7 +2,7 @@
 import { MI, RAD } from './geo.js';
 import { about } from './pathlogic.js';
 import { classOf } from './torlogic.js';
-import { MEASURED, BY } from './measured.js';
+import { MEASURED, BY, MAYBE } from './measured.js';
 
 export const UPTO = Date.UTC(2026, 11, 26, 22), SINCE = Date.UTC(2026, 0, 1, 6);      // SINCE: from here on there is no official list yet. Up to UPTO the app comes with everything else (recent.json, tools/paths/recent.mjs sets it), what is later it collects itself
 export const STATES = 'AK AL AR AZ CA CO CT DC DE FL GA HI IA ID IL IN KS KY LA MA MD ME MI MN MO MS MT NC ND NE NH NJ NM NV NY OH OK OR PA PR RI SC SD TN TX UT VA VI VT WA WI WV WY'.split(' ');
@@ -34,8 +34,8 @@ export function extend(A, L) {
 export const nameOf = (A, i) => A.ef[i] < 0 ? i >= A.own && A.more[i - A.own].who ? 'Reported' : 'EF?' : (A.old[i] ? 'F' : 'EF') + A.ef[i];
 export const why = (A, i) => A.fix[i] ? WHY[(A.fix[i] >> 3) - 1] : '', fixed = (A, i) => { const k = why(A, i), w = A.fix[i] & 7; return k && FIXED[k](w === 7 ? 'no rating' : (A.old[i] ? 'F' : 'EF') + w, nameOf(A, i)); };
 const first = (A, t) => { let a = 0, b = A.n; while (a < b) { const m = a + b >> 1; if (A.t[m] < t) a = m + 1; else b = m; } return a; };      // where the time t is in the list
-// The winds that a radar measured up close, by the place of the tornado in the list: { mph, least: it was at least that, up: ft above the ground, 0 if not known, by }
-function measured(A) { const W = new Map(); for (const [m, lat, lon, mph, least, up, by] of MEASURED) for (let i = first(A, m * 6e4); i < A.n && A.t[i] === m * 6e4; i++) if (Math.abs(A.lat[i] - lat) < .002 && Math.abs(A.lon[i] - lon) < .002) W.set(i, { mph, least, up, by: BY[by] }); return W; }
+// The winds that a radar measured up close, by the place of the tornado in the list: { mph, least: it was at least that, up: ft above the ground, 0 if not known, by, maybe: only where it is not certain that this is the one the radar measured, and then the words for its page }
+function measured(A) { const W = new Map(); for (const [m, lat, lon, mph, least, up, by, maybe] of MEASURED) for (let i = first(A, m * 6e4); i < A.n && A.t[i] === m * 6e4; i++) if (Math.abs(A.lat[i] - lat) < .002 && Math.abs(A.lon[i] - lon) < .002) W.set(i, { mph, least, up, by: BY[by], maybe: MAYBE[maybe] }); return W; }
 // What a radar measured up close outranks what the damage shows. A tornado with faster winds than its rating says is called by them first, wherever it is named, and it is found, sorted, counted and colored by the class of that wind (top). A slower one changes nothing: a radar that saw a tornado only for a while can have missed its fastest wind
 export const outranked = (A, i) => A.top[i] > A.ef[i] ? { say: `EF${A.top[i]} winds, officially ${nameOf(A, i)}` } : null;
 // Tornadoes whose winds researchers worked out later on, higher than those of the rating. That is an estimate and no measurement, so they are not among the ones above, and they are counted, sorted, colored and found by their official rating.

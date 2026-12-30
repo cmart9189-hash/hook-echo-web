@@ -46,13 +46,16 @@ body[data-tab=alerts] #shade,body[data-tab=forecast] #shade{z-index:11;height:va
 #hud-status i{position:absolute;left:0;bottom:0;height:2px;width:0;background:var(--wheat);transition:width .3s}
 .archive #hud-main{background:var(--wheat);color:var(--onwheat)}.archive #h-name,.archive #hud-main .l2{color:#4b3b14}
 
-#side,#tilt,#step{position:fixed;right:10px;z-index:5;display:flex;flex-direction:column;background:#101819ed;border-radius:14px;box-shadow:0 2px 10px #0007;overflow:hidden}
-#side{top:calc(var(--top) + 10px);max-height:calc(var(--h,100vh) - var(--top) - var(--deck,190px) - 134px)}#side button{width:48px;height:48px;min-height:36px;display:grid;place-items:center}      /* 134: the box of the tilt below it, and what is free around both */#side button+button{border-top:1px solid var(--line)}
-#side button:active,#tilt button:active,#step button:active{background:var(--s3)}#side [aria-pressed=true]{color:var(--wheat)}
-#tilt{bottom:calc(var(--deck,190px) + 12px);width:48px;text-align:center}#tilt button{height:40px;display:grid;place-items:center}#tilt button:disabled{color:var(--s3)}
+#side,#tilt,#step,#deep-side{position:fixed;right:10px;z-index:5;display:flex;flex-direction:column;background:#101819ed;border-radius:14px;box-shadow:0 2px 10px #0007;overflow:hidden}
+#side{overflow:hidden auto;scrollbar-width:none}#side::-webkit-scrollbar{display:none}
+#side,#deep-side{top:calc(var(--top) + 10px);max-height:calc(var(--h,100vh) - var(--top) - var(--deck,190px) - var(--under,134px))}body[data-tab=radar][data-src=site]{--under:175px}body.deep{--under:98px!important}:is(#side,#deep-side) button{width:48px;height:48px;min-height:36px;display:grid;place-items:center}      /* --under: the box of the tilt below it, or that for one scan back and forward, and what is free around both */:is(#side,#deep-side) button+button{border-top:1px solid var(--line)}
+:is(#side,#tilt,#step,#deep-side) button:active{background:var(--s3)}:is(#side,#deep-side) [aria-pressed=true]{color:var(--wheat)}
+#tilt{bottom:calc(var(--deck,190px) + 12px);width:48px;text-align:center}#tilt button{height:40px;display:grid;place-items:center}#tilt button:disabled{color:var(--s3)}#tilt #b-deep{font:700 18px/1 var(--c);color:var(--wheat);border-bottom:1px solid var(--line)}
 #tilt output{font:600 17px/1 var(--c);padding:3px 0}
 body:not([data-src=site]) #tilt{display:none}
-#step{bottom:calc(var(--deck,240px) + 12px);flex-direction:row}#step button{width:50px;height:46px;display:grid;place-items:center}#step button+button{border-left:1px solid var(--line)}#step button:disabled{color:var(--s3)}
+/* low: a small screen, on which the buttons above do not all fit. There the one for 3D stands beside the tilt instead of on top of it */
+@media(max-width:559px){body.low[data-tab=radar][data-src=site]:not(.deep){--under:134px}body.low #tilt #b-deep{position:fixed;right:66px;bottom:calc(var(--deck,190px) + 66px);width:50px;border:0;border-radius:14px;background:#101819ed;box-shadow:0 2px 10px #0007}}
+#step{bottom:calc(var(--deck,240px) + 12px);flex-direction:row}#step button{width:50px;height:46px;display:grid;place-items:center}#step button+button{border-left:1px solid var(--line)}#step button:disabled{color:var(--s3)}body[data-tab=radar][data-src=site]:not(.deep) #step{right:66px}      /* beside the box of the tilt. Where the bar does not go across the whole window: above its right end, see below. Only that of the models is too high for that */
 
 #credit{position:fixed;z-index:3;left:12px;bottom:calc(var(--deck,190px) + 6px);font:500 11px/1 var(--c);color:#dfe8e6;text-shadow:0 0 3px #000,0 0 3px #000;opacity:.8;pointer-events:none}
 /* bottom deck */
@@ -74,7 +77,7 @@ body:not([data-src=site]) #tilt{display:none}
 .chip svg{width:18px;height:18px}.chip:active{background:var(--s3)}.chip[aria-pressed=true]{background:var(--wheat);color:var(--onwheat);font-weight:600}
 .chip.src{background:none;box-shadow:inset 0 0 0 1.5px var(--line);padding:0 8px 0 13px}
 /* the deck belongs to the three tabs with a map of their own */
-body[data-tab=outlook] #deck,body[data-tab=alerts] #deck,body[data-tab=forecast] #deck,body:not([data-tab=radar]) #tilt,body:not([data-tab=models]) #step,body:not([data-tab=outlook]) #odeck{display:none}
+body[data-tab=outlook] #deck,body[data-tab=alerts] #deck,body[data-tab=forecast] #deck,body:not([data-tab=radar]) #tilt,body:not([data-tab=radar],[data-tab=satellite],[data-tab=models]) #step,body:not([data-tab=outlook]) #odeck{display:none}
 body[data-tab=outlook] #hud-status,body:not([data-tab=radar],[data-tab=satellite],[data-tab=models]) :is(#hud-wind,#b-wind){display:none}
 
 /* a hair short of opaque: behind a solid bar the browser trims the map, and with the phone sideways it does so at the wrong end */
@@ -116,7 +119,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:400 15px/1.5 Barlow,sans-se
 #cross b{position:absolute;left:50%;top:calc(var(--cy,42%) + 34px);transform:translateX(-50%);background:var(--bg);border-radius:12px;padding:7px 13px;font:600 20px/1.1 var(--c);white-space:nowrap;text-align:center;box-shadow:0 2px 10px #0008}#cross b small{display:block;font:500 14px/1.3 var(--c);color:var(--mute)}
 .handle{width:64px;height:64px;display:grid;place-items:center;touch-action:none;cursor:grab}.handle b{width:32px;height:32px;display:grid;place-items:center;border-radius:50%;background:var(--wheat);border:3px solid #14100a;box-shadow:0 1px 6px #000a;color:#14100a;font:700 17px/1 var(--c);transition:transform .12s,box-shadow .12s}.handle.on b{transform:scale(1.25);box-shadow:0 0 0 14px #f2d49340,0 1px 6px #000a}.handle.mid b{width:26px;height:26px;background:#14100a;border:2px solid var(--wheat)}.handle svg{width:16px;height:16px;fill:none;stroke:var(--wheat);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 /* wide windows, and phones held sideways: the panel stands beside the map */
-@media(min-width:760px),(min-width:560px) and (max-height:480px){#deck,#odeck{left:12px;right:auto;width:min(460px,56vw);bottom:calc(var(--tabs) + 12px);border-radius:18px}#sheet{left:12px;right:auto;width:min(460px,56vw);bottom:0}#tilt,#step{bottom:calc(var(--tabs) + 14px)}}
+@media(min-width:760px),(min-width:560px) and (max-height:480px){#deck,#odeck{left:12px;right:auto;width:min(460px,56vw);bottom:calc(var(--tabs) + 12px);border-radius:18px}#sheet{left:12px;right:auto;width:min(460px,56vw);bottom:0}#tilt,#step{bottom:calc(var(--tabs) + 14px)}body:not(.split,[data-tab=models]) #step{left:calc(var(--l,0px) + 12px + min(460px,56vw) - 101px);right:auto!important;bottom:calc(var(--deck,190px) + 20px)!important}}
 @media(min-width:760px){.page{right:auto;width:480px;box-shadow:6px 0 24px #0008}}
 @media(min-width:560px) and (max-height:480px){#sheet,#sheet.peek{max-height:calc(var(--h,100vh) - var(--top) - 10px)}#hud{display:flex;flex-wrap:wrap;align-items:flex-start}#tilt{right:68px}#side{max-height:calc(var(--h,100vh) - var(--top) - var(--tabs) - var(--bot) - 18px)}#side #b-wind,body.split #side [data-act=drive]{display:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -139,8 +142,9 @@ body.split #deck{left:0;right:0;width:auto;bottom:calc(var(--tabs) + var(--bot))
 @media(min-width:760px),(min-width:560px) and (max-height:480px){body.split #deck{display:flex;align-items:center;padding:2px 0}body.split #time{flex:1 1 40%;min-width:0;padding:0 0 0 10px}body.split #chips{flex:1 1 60%;min-width:0;padding:6px 14px 6px 18px}}
 @media(max-height:700px){#side button{height:44px}}@media(max-width:559px) and (max-height:660px),(max-width:759px) and (max-height:520px){#side #b-wind{display:none}}      /* where not all of them fit, those that Layers has too give way */
 /* a low window that is wide enough: the boxes of the tilt and of the forecast hour stand beside the column instead of below it, or its last buttons would be cut off */
-@media(min-width:560px) and (max-height:600px){#tilt,#step{right:68px}#side,body.split #side{max-height:calc(var(--h,100vh) - var(--top) - var(--deck,190px) - 18px)}}
-@media(min-width:760px) and (max-height:600px),(min-width:560px) and (max-height:480px){body:not(.split) #side{max-height:calc(var(--h,100vh) - var(--top) - var(--tabs) - var(--bot) - 18px)}}
+@media(min-width:560px) and (max-height:600px){#tilt,#step{right:68px}body.split #step{right:124px!important}#side,body.split #side{max-height:calc(var(--h,100vh) - var(--top) - var(--deck,190px) - 18px)}}
+@media(min-width:560px) and (max-height:340px){body:not(.split,[data-tab=models]) #step{left:calc(var(--l,0px) + min(460px,56vw) + 20px);bottom:calc(var(--tabs) + 14px)!important}body.deep #step{display:none}}      /* the smallest phones, held sideways: beside the bar, and none in 3D, where the time line has to do */
+@media(min-width:760px) and (max-height:600px),(min-width:560px) and (max-height:480px){body:not(.split) #side,#deep-side{max-height:calc(var(--h,100vh) - var(--top) - var(--tabs) - var(--bot) - 18px)}}
 @media(max-width:559px){body[data-tab=models] #side{max-height:calc(var(--h,100vh) - var(--top) - var(--deck,240px) - 80px)}}      /* 80: the box of the forecast hour is lower than that of the tilt */
 @media(max-width:759px) and (min-height:481px){body[data-tab=outlook] #side{max-height:calc(var(--h,100vh) - var(--top) - var(--bot) - 300px)}}      /* the bar of the outlook is higher, with nothing between it and the column */
 /* on a phone the maps are small. What lies on the first one is kept short there, and what can also be found in Layers is left out */
@@ -203,3 +207,10 @@ body.drive #map{right:auto;bottom:auto;transform-origin:0 0}
 .wides .meter span{width:98px}.wides .meter b{width:62px;font-size:18px}
 /* Opened for the car: nothing of the phone's own pages may flash up before drive mode is there. */
 .car body:not(.drive){visibility:hidden}.car body:not(.drive)::before{content:"Loading the map";visibility:visible;position:fixed;inset:0;display:grid;place-content:center;font:500 30px/1.2 var(--c);color:var(--mute)}
+/* a storm in three dimensions (storm3d.js): it lies over the map, below the signs and the bar */
+#deep{position:fixed;inset:0;z-index:4;background:#0b121466}#deep.on{background:none}#deep canvas{position:absolute;inset:0;width:100%;height:100%}#deep-c{opacity:0;transition:opacity .4s}#deep.on #deep-c{opacity:1}
+#deep-o{touch-action:none;cursor:grab;outline-offset:-4px}#deep-o.grab{cursor:pointer}#deep-o.on{cursor:grabbing}#deep-side{z-index:1}
+body.deep #step{bottom:calc(var(--deck,190px) + 34px)}      /* above the words about the colors of the wind */
+body.deep :is(#side,#tilt,#cross,#credit,#wind,#hud-wind,#hud-near,#hud-past,#tip,.pane){display:none!important}
+#hud-view{display:flex;align-items:center;gap:7px;background:#101819ed;border-radius:12px;padding:8px 13px 8px 10px;font:600 16px/1.15 var(--c);box-shadow:0 2px 10px #0007}#hud-view svg{width:18px;height:18px;color:var(--wheat)}
+#hud-deep{background:#101819ed;border-radius:12px;padding:8px 13px 9px;font:500 16px/1.25 var(--c);color:var(--mute);box-shadow:0 2px 10px #0007;position:relative;overflow:hidden;max-width:min(100%,430px)}#hud-deep button{display:block;padding:7px 0 3px;font-weight:600;color:var(--wheat);text-align:left}#hud-deep i{position:absolute;left:0;bottom:0;height:2px;width:0;background:var(--wheat);transition:width .3s}

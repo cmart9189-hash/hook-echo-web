@@ -24,7 +24,7 @@ export class Flow {
   }
   // The national map of the velocity or of the speed of the wind: there the wind comes from several radars at once (nation.js), at 5,000 feet.
   get many() { const R = ctx.raster; return S.src === 'national' && !!R && !!R.it && /^(VEL|WIND)$/.test(R.it.id); }
-  get on() { return !S.drive && !!TABS[S.tab] && !!settings.wind[S.tab]; }
+  get on() { return !S.drive && !S.deep && !!TABS[S.tab] && !!settings.wind[S.tab]; }
   toggle(on = !settings.wind[S.tab]) { if (!TABS[S.tab]) return; settings.wind[S.tab] = on; saveSettings(); this.sync(); }
 
   // Which wind goes with a measurement: the one over the ground, or (true) the one a storm on the move feels.

@@ -58,7 +58,8 @@ export const into = e => { const a = document.activeElement; if (!typed || e.con
 export const out = e => { const a = document.activeElement, to = before.get(e); before.delete(e); if (a !== B && !e.contains(a)) return; a.blur(); if (typed && to && to.isConnected && to.getClientRects().length) to.focus({ preventScroll: true }); };
 // The window got smaller or larger than what this layout takes. The same place stays in the middle.
 function turn() {
-  const { S, map: m } = A, c = middle(), still = !m.isMoving(); laid = wide.matches; const page = wide.matches ? S.tab : B.dataset.beside; if (PANE.test(page || '')) { if (wide.matches) { A.tab(S.last || 'radar'); side(page); } else { put(''); A.tab(page); } }
+  const { S, map: m } = A, c = middle(), still = !m.isMoving(); laid = wide.matches; $(wide.matches ? '#play' : '#tilt').after($('#step')); const page = wide.matches ? S.tab : B.dataset.beside;      // with that much room the buttons for one scan back and forward stand in the time line, next to play
+  if (PANE.test(page || '')) { if (wide.matches) { A.tab(S.last || 'radar'); side(page); } else { put(''); A.tab(page); } }
   const s = $('#sheet'); if (s.classList.contains('on')) { const over = !s.classList.contains('peek') && !wide.matches; A.flow.hold(over); $('#scrim').classList.toggle('on', over); } mark(); A.deckHeight(); room(); A.chips(); A.paint();
   m.resize(); if (still && !m.isMoving()) { const q = m.project(c), [x, y] = mid(); if (Math.hypot(q.x - x, q.y - y) > 1) m.panBy([q.x - x, q.y - y], { animate: false }); }
 }
@@ -84,7 +85,7 @@ export function begin(api) {
   m.on('moveend', () => { if (!m.isMoving()) trip = null; later(); }); m.on('movestart', later); for (const k of ['mousedown', 'touchstart']) m.on(k, e => { press = { t: performance.now(), at: e.lngLat }; });
   m.on('mousemove', e => { at = e.point; later(); }); m.getCanvasContainer().addEventListener('mouseleave', () => { at = null; $('#tip').hidden = true; if (A.split.on) A.split.mark(null); if (!A.S.inspect) $('#bar-mark').hidden = true; });
   wide.addEventListener('change', turn); const R = new ResizeObserver(() => { if (wide.matches) A.deckHeight(); }); R.observe($('#deck')); R.observe($('#odeck')); new ResizeObserver(() => A.paint()).observe($('#bar'));
-  document.addEventListener('click', e => { const b = e.target.closest('button'), k = b && b.dataset.act; if (k === 'zoom-in') m.zoomIn({}, { originalEvent: e }); if (k === 'zoom-out') m.zoomOut({}, { originalEvent: e }); if (k === 'side-close') close(); if (e.detail && b && (wide.matches || mouse.matches)) b.blur(); });      // after a click with the mouse the space bar is for the loop again, not for that button
+  document.addEventListener('click', e => { const b = e.target.closest('button'), k = b && b.dataset.act; if (/^zoom-/.test(k) && A.S.deep) A.ctx.deep.zoom(k === 'zoom-in' ? .75 : 1.33); else if (k === 'zoom-in') m.zoomIn({}, { originalEvent: e }); else if (k === 'zoom-out') m.zoomOut({}, { originalEvent: e }); if (k === 'side-close') close(); if (e.detail && b && (wide.matches || mouse.matches)) b.blur(); });      // after a click with the mouse the space bar is for the loop again, not for that button
   turn();
 }
 let deep = 0;                                                     // one flight is often made of others: fitBounds asks for a flyTo

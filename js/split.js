@@ -46,7 +46,7 @@ export class Split {
     const { more } = settings.split; if (n === 1) this.lent = 0; if (n > this.n) for (let k = 1; k < n; k++) { const L = [this.E.product, ...more.slice(0, n - 1)]; if (L.indexOf(L[k]) < k) more[k - 1] = ['REF', 'VEL', 'CC', 'ZDR', ...PRODUCTS.map(p => p.id)].find(id => !L.includes(id)); }      // a new map does not begin with what another one shows already
     settings.split.n = n; if (n > 1) settings.split.last = n; saveSettings(); this.sync(); if (n > 1 && !store.get('split', false)) { store.set('split', true); toast('Tap a map, then choose below what it shows', 5000); }
   }
-  toggle() { if (S.src === 'site' && S.tab === 'radar') this.set(this.on ? 1 : Math.min(this.most, settings.split.last || 4)); }
+  toggle() { if (S.deep) { const was = ctx.deep.many; ctx.deep.stop(); if (was) return; } if (S.src === 'site' && S.tab === 'radar') this.set(this.on ? 1 : Math.min(this.most, settings.split.last || 4)); }
   // Something that decides how many maps there are may have changed: a setting, the source, drive mode, the size of the window.
   // keep: the zoom stays as it is, because somebody else has set it or is about to. Otherwise the maps show about as much as was in sight before.
   sync(keep) {

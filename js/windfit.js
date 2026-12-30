@@ -693,6 +693,7 @@
   function fit(S, win, opt = {}) {
     const N = win.nx * win.ny, u = new Float32Array(N), v = new Float32Array(N), q = new Float32Array(N), w = new Float32Array(N), its = opt.its || [5, 8, 12, 20, 30];
     const mid = Math.atan(Math.sinh((.5 - win.y0 - win.ny / 2 * win.s) * TAU)), h0 = win.s * TAU * RE * Math.cos(mid), lv = [grid(win.x0, win.y0, win.s, win.nx, win.ny, h0)];
+    if (!(h0 > 1)) return { u, v, q, w, n: 0, spins: [] };                       // no place on this earth
     let l0 = 0; while (h0 * 2 ** (l0 + 1) <= 400 || N / 4 ** l0 > 45000) l0++;      // no finer than the gates, nor than there is time for
     for (let l = 1; l <= l0 || lv[l - 1].h < 2400; l++) {
       const p = lv[l - 1], M = l <= l0 ? 1 : 6;

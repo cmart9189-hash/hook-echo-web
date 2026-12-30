@@ -13,7 +13,7 @@ const WIND = /^(VEL|ROT)$/;
 class Pool {
   constructor() { this.ws = []; this.wait = new Map(); this.id = 0; this.next = 0; }
   async start() {
-    const [wasm, ...code] = await Promise.all(['radar.wasm', 'js/level2.js', 'js/windfit.js', 'js/tornado.js', 'js/tornado-net.js', 'js/echo.js', 'js/radar-worker.js'].map((u, i) => file(u, i ? 'text' : 'arrayBuffer')));
+    const [wasm, ...code] = await Promise.all(['radar.wasm', 'js/level2.js', 'js/windfit.js', 'js/tornado.js', 'js/tornado-net.js', 'js/echo.js', 'js/storm3.js', 'js/radar-worker.js'].map((u, i) => file(u, i ? 'text' : 'arrayBuffer')));
     const url = URL.createObjectURL(new Blob([code.join('\n')], { type: 'text/javascript' })), n = Math.min(3, Math.max(1, (navigator.hardwareConcurrency || 4) - 2));
     for (let i = 0; i < n; i++) {
       const w = new Worker(url); this.ws.push(w);
@@ -146,6 +146,10 @@ export class Engine extends EventTarget {
     this.older = rest.length ? rest : null; this.torn = 0; if (N.length) this.preload(N, this.gen);
   }
 
+  // The scan that comes right before (d < 0) or after those of the loop, if it still waits to be fetched. fetch: that one alone
+  next(d) { const F = this.frames, L = this.older; if (!F.length || !L || F.length + this.loading >= this.max) return null; const t = F[d < 0 ? 0 : F.length - 1].t; return L.reduce((b, v) => (v.t - t) * d > 0 && (!b || (v.t - b.t) * d < 0) ? v : b, null); }
+  fetch(v) { const k = this.older.indexOf(v), L = this.older.filter(q => q !== v); if (k < this.torn) this.torn--; this.older = L.length ? L : null; this.preload([v], this.gen); }
+
   async preload(L, gen) {
     const turn = this.turn; let k = 0, n = 0; const lost = []; this.loading += L.length; this.had += L.length; this.emit('loop', { done: 0, of: L.length });
     const run = async () => { while (k < L.length && gen === this.gen) { if (this.lean && !this.archive) { lost.push(...L.slice(k)); this.loading -= L.length - k; k = L.length; break; } if (turn !== this.turn) break; const v = L[k++], U = this.under; U.add(v.key); try { await this.addVolume(v, gen, false); } catch { v.tries = (v.tries || 0) + 1; lost.push(v); } if (gen !== this.gen) return; if (U.delete(v.key)) { this.loading--; this.emit('loop', { done: ++n, of: L.length }); } } };
@@ -160,7 +164,7 @@ export class Engine extends EventTarget {
 
   // Next part of a volume file. Whoever asks while one is on its way waits for that one.
   // Whether all of it was there has to be noted before the worker is asked (all): the last part may come in while it looks, and then it has to look again.
-  more(v, m, e) { return !v.next && v.got >= v.size ? Promise.resolve() : v.next = v.next || this.part(v, m, e).finally(() => { v.next = null; }); }
+  more(v, m, e, least = 0) { return !v.next && v.got >= v.size ? Promise.resolve() : v.next = v.next || this.part(v, m, e, least).finally(() => { v.next = null; }); }      // least: at least so many bytes, for whoever needs the whole file
   // A picture sits about as far into the file of one scan as into that of the next. Once that is known, it is what is asked for.
   fit(m, e) { return [this.site, this.archive, m, e == null || this.elev === null ? 'low' : Math.round(e * 2)].join(); }
   learn(v, m, e, far) { if (far && v.size && !v.own) this.fits.set(this.fit(m, e), { b: far, f: far / v.size }); }
@@ -171,9 +175,9 @@ export class Engine extends EventTarget {
     const far = f ? Math.floor(Math.max(f.b, f.f * v.size) * 1.03 + 6e4) : 0;      // a whole number: asked for a part that ends before it begins, the archive sends the whole file
     return far > got + 5e4 ? far : got + Math.max(f ? 4e5 : 9e5, v.size * (f ? .06 : m && !both && !WIND.test(m) ? .13 : .18));
   }
-  async part(v, m, e) {
+  async part(v, m, e, least) {
     if (v.own) { const b = new Uint8Array(await file(v.key, 'arrayBuffer')); v.got = v.size = b.length; await this.pool.call(v.w, 'add', { vol: v.id, bytes: b }, [b.buffer]); return; }
-    const n = Math.min(v.size, this.reach(v, m, e)) | 0;
+    const n = Math.min(v.size, Math.max(this.reach(v, m, e), (v.got || 0) + least)) | 0;
     let b = await net(ARCH + v.key.split('/').map(encodeURIComponent).join('/'), { as: 'buffer', range: [v.got || 0, n - 1], timeout: 60000, cache: 86400, signal: v.stop || this.ctl.signal });
     if (v.got && b.length === v.size) b = b.subarray(v.got);      // the whole file instead of the rest of it
     if (!b.length) throw new Error('empty'); v.got = (v.got || 0) + b.length; if (b.length > n) v.got = v.size;

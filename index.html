@@ -85,6 +85,9 @@
 <link rel="modulepreload" href="js/frontlogic.js">
 <link rel="modulepreload" href="js/archive.js">
 <link rel="modulepreload" href="js/nation.js">
+<link rel="modulepreload" href="js/storm3d.js">
+<link rel="modulepreload" href="js/scene3.js">
+<link rel="modulepreload" href="js/ground.js">
 </head>
 <body data-tab="radar">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -145,6 +148,11 @@
   <symbol id="i-path" viewBox="0 0 24 24"><path d="M3 20.500l3.600-3.600M9.200 14.300l3.200-3.200M15 8.500 20.500 3M14.500 3h6v6"/><circle cx="17" cy="17" r="3.200"/></symbol>
 
 <symbol id="i-left" viewBox="0 0 24 24"><path d="m14.500 6-6 6 6 6"/></symbol>
+  <symbol id="i-back1" viewBox="0 0 24 24"><path d="M17.500 5.500v13L8 12l9.500-6.500Z" fill="currentColor"/><path d="M5.500 5.500v13" stroke-width="2.4"/></symbol>
+  <symbol id="i-on1" viewBox="0 0 24 24"><path d="M6.500 5.500v13L16 12 6.500 5.500Z" fill="currentColor"/><path d="M18.500 5.500v13" stroke-width="2.4"/></symbol>
+  <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 3l8 4.500v9L12 21l-8-4.500v-9L12 3ZM12 12l8-4.500M12 12v9M12 12 4 7.500"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.500h9.700a4.100 4.100 0 0 0 .5-8.200A5.900 5.900 0 0 0 5.900 11.700a3.500 3.500 0 0 0 1.100 6.800Z"/></symbol>
+  <symbol id="i-spin" viewBox="0 0 24 24"><path d="M19.500 12a7.500 7.500 0 1 1-2.400-5.500M20 3.500v4h-4"/></symbol>
 </defs></svg>
 
 <div id="map" aria-label="Weather map"></div><canvas id="wind" aria-hidden="true"></canvas><div id="shade"></div>
@@ -174,9 +182,9 @@
   <button data-act="drive" aria-label="Drive mode"><svg><use href="#i-car"/></svg></button>
   <button data-act="tools" aria-label="Tools"><svg><use href="#i-tools"/></svg></button>
 </nav>
-<div id="tilt" aria-label="Tilt"><button data-act="tilt-up" aria-label="Higher tilt"><svg><use href="#i-up"/></svg></button><output id="tilt-v">0.5°</output><button data-act="tilt-down" aria-label="Lower tilt"><svg><use href="#i-down"/></svg></button></div>
+<div id="tilt" aria-label="Tilt"><button data-act="deep" id="b-deep" aria-label="Storm in 3D">3D</button><button data-act="tilt-up" aria-label="Higher tilt"><svg><use href="#i-up"/></svg></button><output id="tilt-v">0.5°</output><button data-act="tilt-down" aria-label="Lower tilt"><svg><use href="#i-down"/></svg></button></div>
 
-<div id="step" aria-label="Forecast hour"><button data-act="earlier" aria-label="Earlier"><svg><use href="#i-left"/></svg></button><button data-act="later" aria-label="Later"><svg><use href="#i-right"/></svg></button></div>
+<div id="step"><button data-act="earlier" aria-label="One scan back"><svg><use href="#i-back1"/></svg></button><button data-act="later" aria-label="One scan forward"><svg><use href="#i-on1"/></svg></button></div>
 
 <p id="credit" hidden>© OpenStreetMap, OpenMapTiles, OpenFreeMap</p>
 <section id="deck" aria-label="Map controls">

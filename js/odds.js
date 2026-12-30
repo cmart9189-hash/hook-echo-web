@@ -5,7 +5,7 @@ import * as ov from './overlays.js';
 import * as O from './oddslogic.js';
 import { nearby } from './tools.js';
 import { LEVELS as MARKS, percent as sure, rating, bars, airSaid } from './torlogic.js';
-import { S, ctx, sheet, overlay, setSource, setSite, nearest, chips, cells, paint, play, goTo } from './app.js';
+import { S, ctx, sheet, closeSheet, overlay, setSource, setSite, nearest, chips, cells, paint, play, goTo } from './app.js';
 
 const MIN = O.MIN, HOUR = 60 * MIN, REACH = 15 * MIN, LATE = 25 * MIN, WHOLE = 6 * MIN;      // REACH: so long a storm can be moved on along its way, about 5 miles off on average by then, and so old may the newest file be. LATE: so old if NOAA has nothing newer, because the newest picture can be 10 minutes old itself. WHOLE: older than this, hardly any file still comes in. On a bad day one in five does, up to 22 minutes late, and then the one next to it has to do
 const wide = matchMedia('(min-width:760px),(min-width:560px) and (max-height:480px)');                 // the sheet stands beside the map instead of below it
@@ -139,9 +139,9 @@ export class Odds {
   seen() { const x = this.page.x, dt = this.time()[0] - x.F.t; return O.at(x.s, Math.min(HOUR, Math.max(-HOUR, dt))); }      // where the picture on screen has the storm of the page
   detail(x, go) {
     if (!x) return; const b = sheet('', `<div class="part" id="o-top"></div><div class="part" id="s-path"></div><div id="o-trend"></div><div class="part" id="o-might"></div><div class="part" id="o-way"></div><h3 class="h">What the odds are made of</h3><div class="part" id="o-facts"></div>
-      <div class="btns"><button class="btn alt" data-x="spin">See the rotation</button><button class="btn alt" data-x="top">Most dangerous storms</button></div>`, { peek: true, onclose: () => { this.page = null; } });
+      <div class="btns"><button class="btn alt" data-x="spin">See the rotation</button><button class="btn alt" data-x="deep">See it in 3D</button><button class="btn alt" data-x="top">Most dangerous storms</button></div>`, { peek: true, onclose: () => { this.page = null; } });
     this.calm(); this.page = { x, past: this.view === 'past', W: [], T: null, on: null, gone: 0, lost: false, key: '' }; if (go) this.go(this.seen()); this.write(); this.load(); ctx.paths.fill(() => this.page && this.page.way || null);
-    b.onclick = e => { const p = this.page, w = e.target.closest('[data-w]'), k = e.target.closest('[data-x]'), d = k && k.dataset.x; if (!p) return; if (w) return ctx.alerts.open(p.W[+w.dataset.w], false, p.x); if (d === 'ai') ctx.finder.detail(p.T); if (d === 'path') ctx.paths.detail(ctx.paths.hit); if (d === 'on') this.detail(p.on, true); if (d === 'top') this.open(); if (d === 'spin') this.spin(); if (d === 'all') { p.all = true; p.key = ''; this.write(); } };
+    b.onclick = e => { const p = this.page, w = e.target.closest('[data-w]'), k = e.target.closest('[data-x]'), d = k && k.dataset.x; if (!p) return; if (w) return ctx.alerts.open(p.W[+w.dataset.w], false, p.x); if (d === 'ai') ctx.finder.detail(p.T); if (d === 'path') ctx.paths.detail(ctx.paths.hit); if (d === 'on') this.detail(p.on, true); if (d === 'top') this.open(); if (d === 'spin') { if (S.deep) ctx.deep.stop(); this.spin(); } if (d === 'deep') { const q = this.seen(); this.spin(); closeSheet(); ctx.deep.start({ lat: q.lat, lng: q.lon }, { reach: 12 }); } if (d === 'all') { p.all = true; p.key = ''; this.write(); } };
   }
   spin() {                                                         // its rotation, by a radar close to it, and at the time of the page
     const { x, past } = this.page, E = this.engine, t = past ? x.t : Date.now(), q = O.at(x.s, Math.min(HOUR, t - x.F.t)), n = nearest(q.lat, q.lon, 1, t), i = E.siteInfo(), F = E.frames; if (S.src !== 'site') setSource('site');

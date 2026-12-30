@@ -35,9 +35,10 @@ const saved = store.get('settings', {}), usual = {
   tornado: { least: .5 },                                           // which findings are marked: .25 the faintest signs too, .5 weak ones, 1 rotation, 2 likely tornadoes only
   odds: { by: 'tor', from: 0 },                                     // NOAA's odds for every storm: of a tornado, hail (hail) or wind (wind), and from which chance on
   paths: { from: 0 },                                               // which possible tornado paths are drawn: all, or from which chance on
+  deep: { id: 'VEL', air: true, up: true, down: true, feed: true, body: null, cut: true, names: true },      // the storm in three dimensions (storm3d.js): what its floor and cut show, and what is switched on. body null: only where there are no streaks
   wind: { radar: true, satellite: false, models: true, from: 'both', level: '10m', sky: '10m', over: 'auto', rel: 'auto', colour: 'white', amount: 1 },
 };
-export const settings = { ...usual, ...saved, layers: { ...usual.layers, ...saved.layers }, play: { ...usual.play, ...saved.play }, split: { ...usual.split, ...saved.split }, wind: { ...usual.wind, ...saved.wind }, tornado: { ...usual.tornado, ...saved.tornado }, odds: { ...usual.odds, ...saved.odds }, paths: { ...usual.paths, ...saved.paths }, metars: { ...usual.metars, ...saved.metars } };
+export const settings = { ...usual, ...saved, layers: { ...usual.layers, ...saved.layers }, play: { ...usual.play, ...saved.play }, split: { ...usual.split, ...saved.split }, deep: { ...usual.deep, ...saved.deep }, wind: { ...usual.wind, ...saved.wind }, tornado: { ...usual.tornado, ...saved.tornado }, odds: { ...usual.odds, ...saved.odds }, paths: { ...usual.paths, ...saved.paths }, metars: { ...usual.metars, ...saved.metars } };
 if (!/^(tor|hail|wind)$/.test(settings.odds.by)) settings.odds.by = usual.odds.by;
 if (saved.tornado && saved.tornado.from === 2 && !saved.tornado.least) settings.tornado.least = 2;      // chosen before version 2.6, which could mark only everything it had or the likely ones
 // The browser version may be open in two windows. Only what was changed in this one is written, over what the other one has written meanwhile. base: the settings as this window last read or wrote them.

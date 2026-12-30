@@ -4,7 +4,7 @@ import { distToPoly, bounds } from './geo.js';
 import * as ov from './overlays.js';
 import { LEVELS, percent } from './torlogic.js';
 import { pastRows, replayPast, openHistory } from './tools.js';
-import { S, ctx, sheet, overlay, tab } from './app.js';
+import { S, ctx, sheet, closeSheet, overlay, tab } from './app.js';
 
 const REACH = 23e4, MOST = 3;                                      // REACH: how far a radar sees, 143 miles. MOST: so many warnings have a row of their own
 const next = '<svg><use href="#i-right"/></svg>', more = t => ` <span style="color:var(--wheat)">${t}</span>`, away = re => { if (!re.test(S.tab)) tab('radar'); };
@@ -14,6 +14,7 @@ const TOOLS = [
   { x: 'size', k: 'size', icon: 'size', n: 'Tornado size', s: 'How wide each likely one would be, up close to scale.' + more('Sizes now'), open: () => { away(/^radar$/); ctx.size.open(); } },
   { x: 'odds', k: 'odds', icon: 'odds', n: 'Storm odds', s: 'NOAA\'s chance of a tornado, hail and wind.' + more('Most dangerous storms'), open: () => { away(/^(radar|satellite)$/); ctx.odds.open(); } },
   { x: 'paths', k: 'paths', icon: 'path', n: 'Tornado paths', s: 'Possible ones of the last 48 hours, and where they are heading.' + more('List'), open: () => ctx.paths.open() },
+  { x: 'deep', icon: 'cube', n: 'Storm in 3D', s: 'Walk around a storm and see the air move through it', open: () => { closeSheet(); ctx.deep.start(); } },
   { x: 'archive', icon: 'search', n: 'Archive of tornado paths', s: '73,000 since 1950, by place, year, strength or measured wind', open: () => ctx.archive.show('real') },
 ];
 const row = t => { const text = `<svg><use href="#i-${t.icon}"/></svg><span class="g"><b>${t.n}</b><small id="x-${t.x}">${t.s}</small></span>`; return t.k ? `<div class="row two"><button class="g" data-x="${t.x}">${text}</button><button role="switch" aria-checked="${settings.layers[t.k]}" aria-label="${t.n} on the map" data-k="${t.k}"><i class="sw"></i></button></div>` : `<button class="row" data-x="${t.x}">${text}${next}</button>`; };

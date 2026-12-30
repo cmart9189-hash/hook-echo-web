@@ -1,5 +1,5 @@
 // Holds radar volumes in compressed form and unpacks only the tilt and product asked for.
-// Joined to level2.js, windfit.js, tornado.js, tornado-net.js and echo.js and started from a blob by radar.js.
+// Joined to level2.js, windfit.js, tornado.js, tornado-net.js, echo.js and storm3.js and started from a blob by radar.js.
 'use strict';
 const vols = new Map();
 const NEED = { REF: ['REF'], TYPE: ['REF', 'RHO', 'ZDR'], VEL: ['VEL'], ROT: ['VEL', 'REF'], RHO: ['RHO', 'REF'], ZDR: ['ZDR', 'REF'], SW: ['SW'] };
@@ -10,7 +10,7 @@ let hot = null;
 const use = async id => { const v = vols.get(id); if (v && v !== hot) { if (hot) hot.cool(); hot = v; } if (v) await v.warm(); return v; };
 
 class Vol {
-  constructor() { this.recs = []; this.cuts = new Map(); this.scanned = 0; this.raw = new Map(); this.buf = new Uint8Array(0); this.at = 0; this.info = {}; this.kind = ''; this.done = Promise.resolve(); this.fed = 0; this.base = 0; this.src = []; }      // fed: bytes of the file so far, base: where buf starts in what they unpacked to, src: those bytes, if it takes them to unpack it again
+  constructor() { this.recs = []; this.cuts = new Map(); this.scanned = 0; this.raw = new Map(); this.buf = new Uint8Array(0); this.at = 0; this.info = {}; this.kind = ''; this.done = Promise.resolve(); this.fed = 0; this.base = 0; this.src = []; this.deep = new Map(); this.said = new Map(); }      // fed: bytes of the file so far, base: where buf starts in what they unpacked to, src: those bytes, if it takes them to unpack it again
 
   join(b) { const n = new Uint8Array(this.buf.length + b.length); n.set(this.buf); n.set(b, this.buf.length); this.buf = n; }
 
@@ -62,7 +62,7 @@ class Vol {
   }
 
   // Scans of 2008 to 2016 unpack to 60 MB each. Only the one in use stays like that. The others keep the file as it came and are unpacked again when it is their turn.
-  cool() { this.kept = null; this.raw.clear(); if (this.src && this.src.length) for (const r of this.recs) if (r.from !== undefined) r.raw = null; }
+  cool() { this.kept = null; this.deep.clear(); this.raw.clear(); if (this.src && this.src.length) for (const r of this.recs) if (r.from !== undefined) r.raw = null; }
   async warm() {
     const L = this.recs.filter(r => r.from !== undefined && !r.raw); if (!L.length || !this.src) return;
     const ds = new DecompressionStream('gzip'), w = ds.writable.getWriter(), rd = ds.readable.getReader(); let k = 0, at = 0, late = false; const limit = setTimeout(() => { late = true; rd.cancel().catch(() => {}); }, 30000);
@@ -217,6 +217,25 @@ class Vol {
     let d = s.m[m]; if (m === 'VEL' && d) { d = L2.unfold(s, true, wind); delete d._; }
     return d ? { elev: s.elev, n: s.n, d, start: s.start } : null;
   }
+
+  // ---- for the view in three dimensions (storm3.js) ----
+  // Every finished tilt with this measurement, lowest first. Of one that the dish does more than once in a scan the one closest to the time near, or else the first. They stay unpacked for
+  // as long as this scan is the one in use, and at most two minutes after somebody last asked.
+  layers(m, wind, near, floor) {
+    const key = m === 'VEL' || m === 'ROT' || m === 'SW' ? 'VEL' : m, long = c => m === 'REF' && !c.has.includes('VEL'), L = []; this.scan(); clearTimeout(this.sleep); this.sleep = setTimeout(() => this.deep.clear(), 12e4);
+    for (const c of this.list()) { if (!c.done || !c.has.includes(key)) continue; const i = L.findIndex(x => Math.abs(x.elev - c.elev) < .12); if (i < 0) L.push(c); else if (long(c) !== long(L[i]) ? long(c) : near && Math.abs(c.t - near) < Math.abs(L[i].t - near)) L[i] = c; }
+    const w = m === 'VEL' || m === 'ROT' ? JSON.stringify(wind || 0) : floor; return L.sort((a, b) => a.elev - b.elev).map(c => { const k = [m, c.num, w].join(); let t = this.deep.get(k); if (t === undefined) this.deep.set(k, t = this.layer(c, m, wind, floor)); return t; }).filter(Boolean);
+  }
+  layer(c, m, wind, floor) {
+    const nums = [c.num]; if (m === 'ROT') { const r = this.list().filter(x => x.has.includes('REF') && Math.abs(x.elev - c.elev) < .25 && x.num <= c.num).pop(); if (r && r.num !== c.num) nums.push(r.num); }
+    const sw = this.build(nums, NEED[m]), s = sw.find(x => x.num === c.num); if (!s) return null; let d = s.m[m === 'ROT' ? 'VEL' : m]; if (!d) return null;
+    if (m === 'VEL' || m === 'ROT') { const U = L2.unfold(s, true, wind); d = m === 'ROT' ? L2.rotation(s, U, L2.refFor(sw, s)) : U; delete d._; } if ((m === 'RHO' || m === 'ZDR') && s.m.REF && floor > -30) hush(d, s.m.REF, s.n, floor);
+    return { num: c.num, elev: s.elev, n: s.n, nyq: s.nyq, d, start: s.start };
+  }
+  // The velocity, with what stands out from the tilts around it put right near the storm.
+  winds(Q, wind, near) { const T = this.layers('VEL', wind, near), k = JSON.stringify([Q, T.map(t => t.num)]); if (this.right !== k || T.some(t => !t.right)) { const W = ST3.win(Q, 1), p = ST3.polar(Q.place, W.x0 + Q.half * W.s, W.y0 + Q.half * W.s); for (let i = 0; i < 2; i++) { const r = ST3.mend(T, [p.d, p.a, Q.half * 1500]); if (!r.back && !r.out) break; } for (const t of T) t.right = true; this.right = k; } return T; }
+  // What each tilt says about the box Q, worked out once: f(tilt), kept under a name. This is little, and stays for as long as the scan does.
+  each(T, name, f) { return T.map(t => { const k = [name, t.num].join(); let r = this.said.get(k); if (!r) { this.said.set(k, r = f(t)); if (this.said.size > 100) this.said.delete(this.said.keys().next().value); } return r; }); }
 }
 
 // Correlation and ZDR are mostly noise where the echo is weak, so blank them there.
@@ -254,6 +273,25 @@ const ops = {
     await others(); const S = TOR.scene(L2, sw, s); await others(); const L = TOR.find(S); let t = 0; for (const c of L) { if (Date.now() - t > 20) { await others(); t = Date.now(); } c.z = TOR.score(S, c); } await others();
     return { num: s.num, t: s.start, end: s.end, elev: s.elev, cc: !!S.RHO, spots: TOR.judge(S, L), sure, far, info };
   },
+  // A storm in three dimensions (storm3.js). Q: the box around it. what: find (puts the box on the storm: on its rotation, or else on its core), floor (the lowest tilt), cut (standing on the line
+  // from A to B), air (the streams) or body (the shells). near: which of the repeated tilts, by their time. A scan that is still running has only its lower tilts yet, and the one before it lends
+  // the rest. It may lie with another worker, so that one is asked first (only: just what its tilts say), and its answer comes along (more). was: the sign of the answer before. If the tilts are still
+  // the same ones, the answer is just that (same).
+  async storm({ vol, Q, wind = null, what, m = 'VEL', rel = null, floor = -99, near = 0, line, nx = 240, nz = 120, top = 19, step = .2, reach, shells, only, more, was }) {
+    const v = await use(vol); if (!v) return null; v.asked = Date.now(); for (const x of vols.values()) if (x !== v && x.said.size && v.asked - (x.asked || 0) > 3e4) x.said.clear();      // what other scans said is not needed for long
+    const q = JSON.stringify([Q, wind]), T = m => m === 'VEL' ? v.winds(Q, wind, near) : v.layers(m, wind, near, floor), prep = t => t.S || (t.S = WF.prep(t, Q.place, wind)), air = L => v.each(L, 'air' + q, t => ST3.airTilt(Q, { ...t, S: prep(t) })), body = L => v.each(L, 'body' + q, t => ST3.bodyTilt(Q, t));
+    if (what === 'find') {
+      const L = T('VEL'), R = L.length ? L : T('REF'); if (!R.length || Math.abs(R[0].start - Q.t) > 432e5) return null; const p = Q.lat * Math.PI / 180, km = 111.195, go = ([x, y], t) => ({ ...Q, t, lat: Q.lat + y / km, lon: Q.lon + x / km / Math.cos(p) });
+      Q = go(Q.move.map(s => s * (R[0].start - Q.t) / 1e6), R[0].start); const k = JSON.stringify([Q, wind]), eye = L.length ? ST3.centre(Q, v.each(L.slice(0, 9), 'air' + k, t => ST3.airTilt(Q, { ...t, S: prep(t) })), reach) : null, heart = eye || ST3.core(Q, v.each(T('REF'), 'body' + k, t => ST3.bodyTilt(Q, t)), reach);
+      return { Q: heart ? go(heart, Q.t) : Q, by: eye ? 'turn' : heart && heart[2] ? 'core' : '' };
+    }
+    if (what === 'floor') { const t = T(m)[0]; return !t ? null : t.start === was ? { same: true } : { ...ST3.floor(Q, t, step, rel), sign: t.start, arrays: ['v'] }; }
+    const own = what === 'cut' ? v.each(T(m), ['cut', q, m, floor, rel, line, nx].join(), t => ST3.cutTilt(Q, t, line[0], line[1], nx, rel)) : what === 'air' ? air(T('VEL')) : body(T('REF'));
+    if (only) return own; const hi = own.length ? own[own.length - 1].elev : -9, F = [...own, ...(more || []).filter(t => t.elev > hi + .2)]; if (!F.length) return null; const sign = F.map(t => t.start).join(); if (sign === was) return { same: true }; const about = { sign, elevs: F.map(t => t.elev), from: Math.min(...F.map(t => t.start)), to: Math.max(...F.map(t => t.start)), own: own.length };
+    if (what === 'cut') return { ...ST3.cut(F, nx, nz, top, m === 'VEL'), nx, nz, top, ...about, arrays: ['v', 'low'] }; if (what === 'air') return { ...ST3.streams(Q, ST3.air(Q, F), F), ...about, arrays: ['P'] };
+    return { shells: ST3.body(Q, F, shells), ...about };
+  },
+  calm({ vol } = {}) { for (const [k, v] of vols) if (!vol || k === vol) { v.deep.clear(); v.said.clear(); clearTimeout(v.sleep); if (vol && hot === v) { v.cool(); hot = null; } } },      // the view was closed, or is done with this scan
   // Which pieces of a live scan hold its lowest long-range cuts, all that drive mode shows. The first piece tells the order of the cuts, and every piece after it brings 120 rays.
   low({ vol }) {
     const v = vols.get(vol), P = v && v.recs.length && L2.pattern(v.rawOf(0)); if (!P) return null; const lo = Math.min(...P.map(c => c.elev)), out = []; let k = 2;
@@ -262,17 +300,17 @@ const ops = {
   drop({ vol }) { const v = vols.get(vol); if (v && v.w) v.w.abort().catch(() => {}); if (hot === v) hot = null; vols.delete(vol); gone.add(vol); for (const [k, p] of ready) if (p.vol === vol) ready.delete(k); },      // w: a gzipped file is unpacked by a stream of the browser's own, and as long as that is open it keeps some 6 MB for each scan
 };
 
-// One thing after the other, in the order it was asked for. Only a look for tornadoes waits until there is nothing else to do, and between its own steps it lets in whatever has been asked for
+// One thing after the other, in the order it was asked for. What the view of a storm in 3D asks for goes first, for it covers the map. Only a look for tornadoes waits until there is nothing else to do, and between its own steps it lets in whatever has been asked for
 // meanwhile. So a tap on another product never waits for a whole look, which takes a second or more on a slow phone.
 const jobs = []; let runs = false;
 const run = async ({ id, op, ...a }) => {
   try {
     const r = await ops[op](a), tr = [];
-    if (r && r.d) tr.push(r.d.data.buffer); if (r && r.out) tr.push(r.out.buffer); if (r && r.u) tr.push(r.u.buffer, r.v.buffer, r.q.buffer, r.w.buffer);
+    if (r && r.d) tr.push(r.d.data.buffer); if (r && r.out) tr.push(r.out.buffer); if (r && r.u) tr.push(r.u.buffer, r.v.buffer, r.q.buffer, r.w.buffer); if (r && r.arrays) for (const k of r.arrays) tr.push(r[k].buffer); if (r && r.shells) for (const s of r.shells) if (s) tr.push(s.P.buffer, s.T.buffer);
     postMessage({ id, r }, tr);
   } catch (x) { postMessage({ id, err: String(x && x.message || x) }); }
 };
-const first = () => { const i = jobs.findIndex(j => j.op !== 'tornado'); return i < 0 ? null : jobs.splice(i, 1)[0]; };
+const first = () => { let i = jobs.findIndex(j => j.op === 'storm'); if (i < 0) i = jobs.findIndex(j => j.op !== 'tornado'); return i < 0 ? null : jobs.splice(i, 1)[0]; };
 const others = async () => { await new Promise(r => setTimeout(r)); for (let j; (j = first());) await run(j); };
 onmessage = async e => {
   jobs.push(e.data); if (runs) return; runs = true;
