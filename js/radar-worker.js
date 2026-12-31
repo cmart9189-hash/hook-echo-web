@@ -282,23 +282,23 @@ const ops = {
     return { num: s.num, t: s.start, end: s.end, elev: s.elev, cc: !!S.RHO, spots: TOR.judge(S, L), sure, far, info };
   },
   // A storm in three dimensions (storm3.js). Q: the box around it. what: find (puts the box on the storm: on its rotation, or else on its core), floor (the lowest tilt), cut (standing on the line
-  // from A to B), air (the streams) or body (the shells). near: which of the repeated tilts, by their time. A scan that is still running has only its lower tilts yet, and the one before it lends
+  // from A to B), air (the streams) or body (the block of the see-through storm). near: which of the repeated tilts, by their time. A scan that is still running has only its lower tilts yet, and the one before it lends
   // the rest. It may lie with another worker, so that one is asked first (only: just what its tilts say), and its answer comes along (more). was: the sign of the answer before. If the tilts are still
-  // the same ones, the answer is just that (same). shells, per, share: what the body is to go around, see body() in storm3.js. Around another measurement (m) than the echo it needs both, for what lies outside of the echo is noise.
-  async storm({ vol, Q, wind = null, what, m = 'VEL', rel = null, floor = -99, near = 0, line, nx = 240, nz = 120, top = 19, step = .2, reach, shells, per, share, only, more, was }) {
+  // the same ones, the answer is just that (same). kind: how the bytes of the block are meant, see block() in storm3.js.
+  async storm({ vol, Q, wind = null, what, m = 'VEL', rel = null, floor = -99, near = 0, line, nx = 240, nz = 120, top = 19, step = .2, reach, kind, only, more, was }) {
     const v = await use(vol); if (!v) return null; v.asked = Date.now(); for (const x of vols.values()) if (x !== v && x.said.size && v.asked - (x.asked || 0) > 3e4) x.said.clear();      // what other scans said is not needed for long
-    const q = JSON.stringify([Q, wind]), T = m => m === 'VEL' ? v.winds(Q, wind, near) : v.layers(m, wind, near, floor), prep = t => t.S || (t.S = WF.prep(t, Q.place, wind)), air = L => v.each(L, 'air' + q, t => ST3.airTilt(Q, { ...t, S: prep(t) })), echo = () => v.each(T('REF'), 'body' + q, t => ST3.bodyTilt(Q, t));
+    const q = JSON.stringify([Q, wind]), T = m => m === 'VEL' ? v.winds(Q, wind, near) : v.layers(m, wind, near, floor), prep = t => t.S || (t.S = WF.prep(t, Q.place, wind)), air = L => v.each(L, 'air' + q, t => ST3.airTilt(Q, { ...t, S: prep(t) })), echo = () => v.each(T('REF'), 'block' + q, t => ST3.blockTilt(Q, t));
     if (what === 'find') {
       const L = T('VEL'), R = L.length ? L : T('REF'); if (!R.length || Math.abs(R[0].start - Q.t) > 432e5) return null; const p = Q.lat * Math.PI / 180, km = 111.195, go = ([x, y], t) => ({ ...Q, t, lat: Q.lat + y / km, lon: Q.lon + x / km / Math.cos(p) });
-      Q = go(Q.move.map(s => s * (R[0].start - Q.t) / 1e6), R[0].start); const k = JSON.stringify([Q, wind]), eye = L.length ? ST3.centre(Q, v.each(L.slice(0, 9), 'air' + k, t => ST3.airTilt(Q, { ...t, S: prep(t) })), reach) : null, heart = eye || ST3.core(Q, v.each(T('REF'), 'body' + k, t => ST3.bodyTilt(Q, t)), reach);
+      Q = go(Q.move.map(s => s * (R[0].start - Q.t) / 1e6), R[0].start); const k = JSON.stringify([Q, wind]), eye = L.length ? ST3.centre(Q, v.each(L.slice(0, 9), 'air' + k, t => ST3.airTilt(Q, { ...t, S: prep(t) })), reach) : null, heart = eye || ST3.core(Q, v.each(T('REF'), 'block' + k, t => ST3.blockTilt(Q, t)), reach);
       return { Q: heart ? go(heart, Q.t) : Q, by: eye ? 'turn' : heart && heart[2] ? 'core' : '' };
     }
     if (what === 'floor') { const t = T(m)[0]; return !t ? null : t.start === was ? { same: true } : { ...ST3.floor(Q, t, step, rel), sign: t.start, arrays: ['v'] }; }
-    const body = () => { const E = echo(); return !share && !(shells || []).some(s => s.length) ? E : E.length ? v.each(T(m), ['body', q, m, floor, rel].join(), t => ST3.bodyTilt(Q, t, E.reduce((a, b) => Math.abs(b.elev - t.elev) < Math.abs(a.elev - t.elev) ? b : a).v, rel)) : []; };      // any other measurement with the echo of the same tilt
+    const near1 = (E, t) => E.reduce((a, b) => Math.abs(b.elev - t.elev) < Math.abs(a.elev - t.elev) ? b : a).v, body = () => { const E = echo(); return m === 'REF' || !E.length ? E : v.each(T(m), ['block', q, m, floor, rel].join(), t => ({ ...ST3.blockTilt(Q, t, rel, m === 'RHO'), r: near1(E, t) })); };      // any other measurement with the echo of the same tilt
     const own = what === 'cut' ? v.each(T(m), ['cut', q, m, floor, rel, line, nx].join(), t => ST3.cutTilt(Q, t, line[0], line[1], nx, rel)) : what === 'air' ? air(T('VEL')) : body();
     if (only) return own; const hi = own.length ? own[own.length - 1].elev : -9, F = [...own, ...(more || []).filter(t => t.elev > hi + .2)]; if (!F.length) return null; const sign = F.map(t => t.start).join(); if (sign === was) return { same: true }; const about = { sign, elevs: F.map(t => t.elev), from: Math.min(...F.map(t => t.start)), to: Math.max(...F.map(t => t.start)), own: own.length };
     if (what === 'cut') return { ...ST3.cut(F, nx, nz, top, m === 'VEL'), nx, nz, top, ...about, arrays: ['v', 'low'] }; if (what === 'air') return { ...ST3.streams(Q, ST3.air(Q, F), F), ...about, arrays: ['P'] };
-    const S = ST3.body(Q, F, shells, per, share); return { shells: S, step: S.step, sure: S.sure, ...about };
+    return { ...ST3.block(F, kind, m === 'VEL'), ...about, arrays: ['data'] };
   },
   calm({ vol } = {}) { for (const [k, v] of vols) if (!vol || k === vol) { v.deep.clear(); v.said.clear(); clearTimeout(v.sleep); if (vol && hot === v) { v.cool(); hot = null; } } },      // the view was closed, or is done with this scan
   // Which pieces of a live scan hold its lowest long-range cuts, all that drive mode shows. The first piece tells the order of the cuts, and every piece after it brings 120 rays.

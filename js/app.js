@@ -229,7 +229,7 @@ function hud() {
   if (S.src === 'model') { const [a, b] = heading(models); $('#h-code').textContent = a; $('#h-name').textContent = b; $('#h-what').textContent = models.fail ? 'Not loading' : when(models); dot.className = !models.shown || models.fail || S.off ? '' : stale(models.shown.frame) ? 'old' : 'live'; }
   else if (S.src === 'site') {
     const s = engine.siteInfo() || ['', '', '']; $('#h-code').textContent = s[0]; $('#h-name').textContent = s[1] + ', ' + s[2] + (f && f.vol.own ? ' · Level III' : '');
-    const w = S.deep ? deep.heading(f) : f && f.sweep, last = T().i === frames().length - 1, a = f ? Date.now() - (w ? w.end : f.t) : 0, many = split && split.on, what = [many ? '' : product(S.deep ? deep.id : engine.drawn).short, w && w.elev !== null ? w.elev.toFixed(1) + '°' : ''].filter(Boolean).join(' ');      // many: each map has its own name on it
+    const w = S.deep ? deep.heading(f) : f && f.sweep, last = T().i === frames().length - 1, a = f ? Date.now() - (w ? w.end : f.t) : 0, many = split && split.on, what = [many ? '' : product(S.deep ? deep.of('floor') : engine.drawn).short, w && w.elev !== null ? w.elev.toFixed(1) + '°' : ''].filter(Boolean).join(' ');      // many: each map has its own name on it
     $('#h-what').textContent = !f ? (many ? 'Split screen' : product(engine.product).name) + (engine.archive ? ` · ${clock(engine.archive, 'date')}, ${clock(engine.archive)}` : '') : `${what}${what ? ' · ' : ''}${engine.archive ? clock(f.t, 'date') + ', ' : ''}${w && w.elev === null && last && !engine.archive ? both(w.start, w.end) : clock(w ? w.start : f.t)}${engine.archive ? '' : last ? ' · ' + (f.partial ? 'scanning now' : ago(w ? w.end : f.t) + ' ago') : ''}`;
     dot.className = !f || engine.archive ? '' : last && a < 12 * 6e4 ? 'live' : 'old';
     const flat = untilted(), tl = engine.tilts(), at = tiltIndex(tl); $('#tilt-v').textContent = flat ? 'All' : w && w.elev !== null ? w.elev.toFixed(1) + '°' : '–'; $('#tilt [data-act=tilt-up]').disabled = flat || at >= tl.length - 1; $('#tilt [data-act=tilt-down]').disabled = flat || at <= 0;
@@ -244,7 +244,7 @@ const untilted = () => !S.deep && (split && split.on ? split.ids : [engine.produ
 const tiltIndex = tl => { const e = engine.elev; let k = 0; if (e === null) return 0; tl.forEach((x, i) => { if (Math.abs(x - e) < Math.abs(tl[k] - e)) k = i; }); return k; };
 
 export function chips() {
-  const src = SOURCES[S.src], mod = S.src === 'model', list = mod ? fieldChips(models) : S.src === 'site' ? PRODUCTS.map(p => [p.id, p.short, p.id === (S.deep ? deep.id : split ? split.id : engine.product)]).filter(q => !(S.deep && /^(TYPE|TOP)$/.test(q[0]))) : src.items.map((it, i) => [i, it.n, it === item()]);
+  const src = SOURCES[S.src], mod = S.src === 'model', list = mod ? fieldChips(models) : S.src === 'site' ? PRODUCTS.map(p => [p.id, p.short, p.id === (S.deep ? deep.chip : split ? split.id : engine.product)]).filter(q => !(S.deep && /^(TYPE|TOP)$/.test(q[0]))) : src.items.map((it, i) => [i, it.n, it === item()]);
   if (mod) put($('#which'), 'html', whichRow(models));
   put($('#chips'), 'html', (mod ? '' : `<button class="chip src" data-act="source">${src.label}<svg><use href="#i-down"/></svg></button>`) + list.map(([id, n, on]) => `<button class="chip" data-p="${id}" aria-pressed="${on}">${n}</button>`).join(''));
   const now = [S.src, mod && models.model, ...list.filter(c => c[2]).map(c => c[0])].join(); if (now === centred) return; centred = now;      // leave a row alone that somebody is scrolling
@@ -278,13 +278,13 @@ const key = () => item().bar || KEYS[item().key];
 const dial = () => { if (S.src !== 'national') return null; if (S.drive) return raster && raster.frames[0] && raster.frames[0].mos ? 'REF' : null; const it = item(), f = raster && raster.it === it && raster.frames[0]; return it.id && !(f && !f.mos) ? it.id : null; };
 export const readable = () => S.src === 'site' || S.src === 'model' || !!dial();
 const kinds = () => S.deep ? null : S.src === 'site' ? engine.drawn === 'TYPE' ? KEY : null : item() && item().falls ? KEY.slice(0, 4) : null;      // the kinds of precipitation in the key: the national map does not know hail
-// The key of one measurement of the radar: { a, b }, the values at its two ends. tight: on a narrow one as many of the numbers are left out as it takes for none to touch another.
+// The key of one measurement of the radar: { a, b }, the values at its two ends. tight: on a narrow one as many of the numbers are left out as it takes for none to touch another. 2: the unit stands somewhere else.
 function scale(g, w, id, tight) {
   const p = table(id), a = id === 'REF' ? -5 : p.min, b = id === 'REF' ? 75 : p.max, L = lut(id); g.font = '500 13px "Barlow Condensed"'; g.textBaseline = 'alphabetic'; g.save(); g.beginPath(); g.roundRect(0, 0, w, 10, 5); g.clip();
   for (let x = 0; x < w; x++) { const k = clamp(Math.floor(((a + (x + .5) / w * (b - a)) - p.min) / (p.max - p.min) * N), 0, N - 1) * 4; g.fillStyle = `rgba(${L[k]},${L[k + 1]},${L[k + 2]},${L[k + 3] / 255})`; g.fillRect(x, 0, 1.2, 10); }
-  g.restore(); g.textAlign = 'center'; g.fillStyle = '#a9b8b6'; const u = tight && p.brief || unit(id), end = w - (p.brief ? g.measureText(u).width + 14 : 30);
-  const all = p.ticks.map((t, i) => { const v = p.wind ? t * (settings.radarWind === 'mph' ? MI / 3600 : KT) : t, n = p.wind && t > 0 && p.min < 0 ? '+' + t : String(t); return { i, n, x: (v - a) / (b - a) * w, h: tight ? g.measureText(n).width / 2 + 4 : 0 }; }), mid = Math.max(0, p.ticks.indexOf(0));
-  let T = all; for (let k = 1; k < 9; k++) { T = all.filter(q => (q.i - mid) % k === 0 && q.x > 12 && q.x < end); if (!tight || T.every((q, i) => !i || q.x - q.h > T[i - 1].x + T[i - 1].h)) break; } for (const q of T) g.fillText(q.n, q.x, 26);
+  g.restore(); g.textAlign = 'center'; g.fillStyle = '#a9b8b6'; const bare = tight === 2, u = bare ? '' : tight && p.brief || unit(id), end = w - (p.brief || tight ? u ? g.measureText(u).width + 14 : 8 : 30);
+  const all = p.ticks.map((t, i) => { const v = p.wind ? t * (settings.radarWind === 'mph' ? MI / 3600 : KT) : t, n = p.wind && t > 0 && p.min < 0 ? '+' + t : String(t); return { i, n, x: (v - a) / (b - a) * w, h: tight ? g.measureText(n).width / 2 + (bare ? 2.4 : 4) : 0 }; }), mid = Math.max(0, p.ticks.indexOf(0));
+  let T = all; for (let k = 1; k < 9; k++) { T = all.filter(q => (q.i - mid) % k === 0 && (bare ? q.x > q.h - 3 && q.x < w - q.h + 3 : q.x > 12 && q.x < end)); if (!tight || T.every((q, i) => !i || q.x - q.h > T[i - 1].x + T[i - 1].h)) break; } for (const q of T) g.fillText(q.n, q.x, 26);
   g.textAlign = 'right'; g.fillStyle = '#eef3f1'; g.fillText(u, w, 26); return { a, b };
 }
 const ready = (c, w) => { const r = Math.min(3, devicePixelRatio || 1), g = c.getContext('2d'); if (c.width !== Math.round(w * r)) { c.width = Math.round(w * r); c.height = 30 * r; } g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, 30); return g; };
@@ -493,10 +493,10 @@ function layersSheet() {
     if (r) { const on = r.getAttribute('aria-checked') !== 'true', k = r.dataset.k; r.setAttribute('aria-checked', on); if (k.startsWith('L.')) { settings.layers[k.slice(2)] = on; overlay(); refreshLayers(); } else { settings[k] = on; if (k === 'unfold') engine.redo(/^(VEL|ROT)$/, true); if (k === 'lite') meter(); opts(); paint(); } }
     if (e.target.closest('[data-x=wind]')) return flow.options(); if (e.target.closest('[data-x=playback]')) return playback.open(); if (e.target.closest('[data-x=metars]')) return obs.options(); if (e.target.closest('[data-x=tornado]')) return ctx.tornado.open(); if (e.target.closest('[data-x=fronts]')) return fronts.open(); if (e.target.closest('[data-x=car]')) return carSheet();
     if (u) { settings.radarWind = u.dataset.u; $$('[data-u]', b).forEach(x => x.setAttribute('aria-pressed', x === u)); paint(); obs.tune(); }
-    saveSettings();
+    saveSettings(); if (S.deep) deep.tuned();
   };
-  b.oninput = e => { const k = e.target.dataset.r; if (!k) return; settings[k] = +e.target.value; if (k === 'floor') $('#fl').textContent = settings.floor; opts(); saveSettings(); };
-  b.onchange = e => { if (e.target.dataset.r !== 'floor') return; engine.redo(/^(RHO|ZDR)$/); if (wide()) round++; if (S.src === 'national' && raster.it && /^(REF|TYPE)$/.test(raster.it.id)) raster.load(raster.it); };
+  b.oninput = e => { const k = e.target.dataset.r; if (!k) return; settings[k] = +e.target.value; if (k === 'floor') $('#fl').textContent = settings.floor; opts(); saveSettings(); if (S.deep) deep.touch(); };
+  b.onchange = e => { if (e.target.dataset.r !== 'floor') return; if (S.deep) deep.tuned(); engine.redo(/^(RHO|ZDR)$/); if (wide()) round++; if (S.src === 'national' && raster.it && /^(REF|TYPE)$/.test(raster.it.id)) raster.load(raster.it); };
 }
 export function opts() {
   let st = null; const m = settings.stormAuto && S.motion ? S.motion : { from: settings.stormDir, kt: settings.stormKt }; const to = (m.from + 180) * RAD; st = [Math.sin(to) * m.kt * KT, Math.cos(to) * m.kt * KT]; S.stormNow = m;
@@ -635,7 +635,9 @@ function wire() {
   $('#play').onclick = () => play(); $('#now').onclick = () => { if (S.src === 'site' && engine.archive) return goLive(); play(false); goTo(S.src === 'model' ? soon() : frames().length - 1); };
   const sc = $('#scrub'); let down = false; sc.onpointerdown = e => { down = true; sc.setPointerCapture(e.pointerId); play(false); if (S.src === 'site') engine.history(); else if (S.src !== 'model') raster.all(); scrubTo(e.clientX); }; sc.onpointermove = e => down && scrubTo(e.clientX); sc.onpointerup = sc.onpointercancel = () => { down = false; };
   sc.onkeydown = e => { const k = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (k) goTo(clamp(T().i + k, 0, frames().length - 1)); };
-  const sh = $('#sheet'), hd = $('#sheet > header'); let y0 = null; sh.addEventListener('click', e => { if (e.timeStamp - S.tapped < 500) { e.stopPropagation(); e.preventDefault(); } }, true);      // a second tap right after one on the map is meant to zoom in, not for the page that has just come up under the finger. By the time of the touches: a busy phone hands them on later
+  // A finger that comes down on a slider on its way through a page moves it at once, before the page begins to scroll with it (pointercancel). Then the slider goes back to where it was.
+  const sh = $('#sheet'), hd = $('#sheet > header'); let slid = null; sh.addEventListener('pointerdown', e => { const i = e.target; slid = i.type === 'range' ? [i, i.value] : null; }, true); sh.addEventListener('pointercancel', () => { if (!slid) return; const [i, v] = slid; slid = null; if (i.value === v) return; i.value = v; for (const k of ['input', 'change']) i.dispatchEvent(new Event(k, { bubbles: true })); }, true);
+  let y0 = null; sh.addEventListener('click', e => { if (e.timeStamp - S.tapped < 500) { e.stopPropagation(); e.preventDefault(); } }, true);      // a second tap right after one on the map is meant to zoom in, not for the page that has just come up under the finger. By the time of the touches: a busy phone hands them on later
   hd.onpointerdown = e => { if (desk() || e.target.closest('button')) return; y0 = e.clientY; hd.setPointerCapture(e.pointerId); sh.style.transition = 'none'; }; hd.onpointermove = e => { if (y0 !== null) sh.style.transform = `translateY(${Math.max(0, e.clientY - y0)}px)`; }; hd.onpointerup = hd.onpointercancel = e => { if (y0 === null) return; const d = e.clientY - y0; y0 = null; sh.style.transition = sh.style.transform = ''; if (d > 80) closeSheet(); };
   addEventListener('resize', () => { deckHeight(); if (split) split.sync(true); paint(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { meter(); alerts.refresh(); forecast.tend(); refreshLayers(); if (S.src === 'model') models.refresh(); else if (S.src !== 'site' && raster.it && Date.now() - raster.loadedAt > raster.it.every) raster.load(raster.it); paint(); air(); } });

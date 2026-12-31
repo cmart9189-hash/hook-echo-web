@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob: https://unidata-nexrad-level2.s3.amazonaws.com https://unidata-nexrad-level2-chunks.s3.amazonaws.com https://unidata-nexrad-level3.s3.amazonaws.com https://unidata-nexrad-level3.s3.us-east-1.amazonaws.com https://unidata-nexrad-level3.s3.dualstack.us-east-1.amazonaws.com https://api.weather.gov https://mesonet.agron.iastate.edu https://mapservices.weather.noaa.gov https://www.spc.noaa.gov https://api.open-meteo.com https://gibs.earthdata.nasa.gov https://nowcoast.noaa.gov https://noaa-mrms-pds.s3.amazonaws.com https://noaa-hrrr-bdp-pds.s3.amazonaws.com https://noaa-rap-pds.s3.amazonaws.com https://noaa-rrfs-ops-pds.s3.amazonaws.com https://noaa-gfs-bdp-pds.s3.amazonaws.com https://ecmwf-open-data.storage.googleapis.com https://valhalla1.openstreetmap.de https://router.project-osrm.org https://photon.komoot.io https://geocoding.geo.census.gov https://tiles.openfreemap.org; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob: https://unidata-nexrad-level2.s3.amazonaws.com https://unidata-nexrad-level2-chunks.s3.amazonaws.com https://unidata-nexrad-level3.s3.amazonaws.com https://unidata-nexrad-level3.s3.us-east-1.amazonaws.com https://unidata-nexrad-level3.s3.dualstack.us-east-1.amazonaws.com https://api.weather.gov https://mesonet.agron.iastate.edu https://iem.weather.im https://mapservices.weather.noaa.gov https://www.spc.noaa.gov https://api.open-meteo.com https://gibs.earthdata.nasa.gov https://nowcoast.noaa.gov https://noaa-mrms-pds.s3.amazonaws.com https://noaa-hrrr-bdp-pds.s3.amazonaws.com https://noaa-rap-pds.s3.amazonaws.com https://noaa-rrfs-ops-pds.s3.amazonaws.com https://noaa-gfs-bdp-pds.s3.amazonaws.com https://ecmwf-open-data.storage.googleapis.com https://valhalla1.openstreetmap.de https://router.project-osrm.org https://photon.komoot.io https://geocoding.geo.census.gov https://tiles.openfreemap.org; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="Live weather radar, warnings, outlooks and forecasts for the United States">
@@ -88,6 +88,8 @@
 <link rel="modulepreload" href="js/storm3d.js">
 <link rel="modulepreload" href="js/scene3.js">
 <link rel="modulepreload" href="js/ground.js">
+<link rel="modulepreload" href="js/dye.js">
+<link rel="modulepreload" href="js/parts.js">
 </head>
 <body data-tab="radar">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>

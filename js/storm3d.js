@@ -1,38 +1,27 @@
-// A storm in three dimensions, over the map: a square piece of the land as a floor with the lowest scan on it, a cut standing through the storm, see-through shells of its echo, and the air
+// A storm in three dimensions, over the map: a square piece of the land as a floor with the lowest scan on it, a cut standing through the storm, the storm itself as a cloud to look into, and the air
 // that goes through it as moving comets, like the wind particles. All of it comes from the scan on screen and goes along with the storm from scan to scan, live and in a past storm.
-// The radar workers do the sums (storm3.js), scene3.js draws, ground.js gives the roads. Here is what holds them together: which scan, the eye, fingers, names and switches.
+// The radar workers do the sums (storm3.js), scene3.js draws, dye.js colors the see-through storm, ground.js gives the roads, and parts.js has what somebody sets. Here is what holds them together: which scan, the eye, fingers, names and switches.
 import { $, $$, clamp, sleep, web, desk, hand, settings, saveSettings, toast, metered, GB, store } from './util.js';
 import { inverse, MI, KT, FT, RAD } from './geo.js';
-import { lut, table, N, product, colorAt, unit } from './palettes.js';
+import { lut, table, N, product } from './palettes.js';
 import { LEVELS } from './torlogic.js';
 import { Scene } from './scene3.js';
 import { ground, towns, spot, place } from './ground.js';
+import { KIND, SIZE, step, ECHO, gate, before, dye, survey, room, fast, words, side } from './dye.js';
+import { Parts, hint } from './parts.js';
 import { S, ctx, sheet, closeSheet, setSource, setSite, setInspect, nearest, paint, chips, cells, tab, play } from './app.js';
 
 const HALF = 24, TOP = 19, NX = 240, NZ = 120, LAND = 36;         // km from the middle to the edge, how high the cut goes (km), its columns and rows, and how far the picture of the land goes: the storm moves on over it
 const POINTS = 160, RATE = 10, TAIL = 26, EVERY = 60;             // of the paths of air: points in each, points that a comet goes in a second (there are 15 seconds between two of them), points in a tail, points of path to a comet
 const NEAR = 20e3, FAR = 13e4, SEES = 2.2e5;                      // m from the radar. Closer it does not see the upper part of the storm, further away it misses the lowest mile: no streaks then. And as far as it sees at all
 const CALM = 6e4;                                                 // after so long without a touch 30 pictures a second will do
-// The see-through storm, for each measurement. at: the values that its shells go around, the weaker one first, those of the wind in the unit that is set. solid: how solid each is. two: once for what comes closer to the radar and
-// once for what moves away. low: around what lies below the value. echo: only where the echo has so many dBZ. least: no body smaller than so many km3. around: a faint one of so many dBZ around them all. per: see body() in storm3.js.
-// share: one storm blows much harder than the next, so the strongest step is taken whose shells still hold this part of its lower half. It stays until the view is closed, and nothing jumps from scan to scan. tell: what the switch says.
-const STEPS = { kt: [[20, 45], [30, 60], [40, 75], [50, 90], [65, 110], [80, 130]], mph: [[25, 50], [35, 70], [45, 85], [60, 105], [75, 125], [90, 150]] };
-const SHELLS = {
-  REF: { at: [20, 40, 55], solid: [.075, .2, .55], tell: ['Shells around the rain and hail', ''] },
-  VEL: { from: 1, solid: [.2, .5], two: true, echo: 25, least: 4, per: 10, share: .12, tell: ['Shells around the fast air that comes toward the radar and that moves away from it', ''] },
-  SRV: { from: 0, solid: [.2, .5], two: true, echo: 25, least: 4, per: 10, share: .12, tell: ['Shells around the air that comes toward the radar and that moves away from it, with the motion of the storm itself taken off', '. Side by side, seen from the radar, they are a sign of rotation'] },
-  ROT: { at: [6, 10], solid: [.25, .6], two: true, echo: 25, least: 4, per: 5, tell: ['Shells around the air that turns', '. Yellow and orange turn counterclockwise, as nearly all tornadoes here do, blue turns clockwise'] },
-  CC: { at: [.9, .8], solid: [.22, .6], low: true, echo: 40, least: 3, per: .1, around: 20, tell: ['Shells around the places in strong echo where the correlation is low', '. That can be debris of a tornado, but also big hail, or hail mixed with rain. The faint shell is the storm around them'] },
-  ZDR: { at: [1, 2.5], solid: [.12, .4], echo: 30, least: 4, per: 1, tell: ['Shells around big, flat raindrops', '. High up in the storm they are a sign of an updraft'] },
-  SW: { kt: [12, 20], mph: [15, 25], solid: [.2, .5], echo: 30, least: 4, per: 3, tell: ['Shells around the places where the radar sees many speeds at once', '. That is rough air, or a tight rotation'] },
-}, DIM = .5;                                                      // how bright the floor stays below shells that have the same colors
 const MOST = GB > 4 ? 24 : GB > 2 ? 14 : 8, PIECE = 8e3;          // scans of a loop: each takes some 3 MB more here. How often at most a scan that is still coming in is worked out again
 const AIR = {                                                     // the streams: name, color, what they are, and what the label adds to the name. The three colors stay apart for eyes that do not tell red from green too
   up: ['Updraft', [1, .8, .36], 'Air that rises into the storm. Worked out, not measured'],
   down: ['Rear-flank downdraft', [.18, .525, 1], 'Air that sinks behind the rotation. Drawn where it usually is, for a radar cannot see it', ' (typical)'],
   feed: ['Inflow', [1, 1, 1], 'Air that the storm draws in near the ground'],
 };
-const HEIGHTS = [15, 30, 45].map(k => [k * FT, `${k},000 ft`]), PARTS = ['floor', 'cut', 'air', 'body'], FONT = '"Barlow Condensed"', START = () => [[-21, 0], [21, 0]];      // the cut stands from west to east through the middle to begin with
+const HEIGHTS = [15, 30, 45].map(k => [k * FT, `${k},000 ft`]), PARTS = ['floor', 'cut', 'air', 'body'], NAMED = ['floor', 'cut', 'body'], FONT = '"Barlow Condensed"', START = () => [[-21, 0], [21, 0]];      // the cut stands from west to east through the middle to begin with
 const WAYS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'], way = d => WAYS[Math.round(((d % 360) + 360) % 360 / 45) % 8];
 const css = c => `rgb(${c.map(v => Math.round(v * 255)).join()})`, P = settings.deep, still = matchMedia('(prefers-reduced-motion:reduce)');
 
@@ -49,19 +38,26 @@ function colors(v, id, low) {
 }
 
 export class Storm3D {
-  constructor() { Object.assign(this, { on: false, gen: 0, tick: 0, kept: new Map(), making: new Set(), lanes: 0, fix: [], line: START(), cam: null, rec: null, tags: new Map(), fingers: new Map(), pins: [] }); }
-  get id() { return P.id === 'TYPE' ? 'REF' : P.id; }
+  constructor() { Object.assign(this, { on: false, gen: 0, tick: 0, kept: new Map(), making: new Set(), lanes: 0, fix: [], line: START(), cam: null, rec: null, tags: new Map(), fingers: new Map(), pins: [], eyes: [] }); }
+  // What each part shows: the cut and the see-through storm the same as the floor, until something else was chosen for them. part: which of them the buttons in the bar change. chip: which button is lit, none while the three differ
+  of(k) { const id = k === 'cut' && P.cutId || k === 'body' && P.bodyId || P.id; return KIND[id] ? id : 'REF'; }
+  get part() { return NAMED.includes(P.part) ? P.part : 'all'; }
+  get same() { return NAMED.every(k => this.of(k) === this.of('floor')); }
+  get id() { return this.of(this.part === 'all' ? 'floor' : this.part); }
+  get chip() { return this.part !== 'all' || this.same ? this.id : ''; }
   get flows() { return P.air && (P.up || P.down || P.feed); }
-  // The shells hide the streaks. As long as nobody has chosen (null), only a storm without streaks shows them.
+  // The see-through storm hides the streaks. As long as nobody has chosen (null), only a storm without streaks shows it.
   get body() { return P.body ?? (!this.flows || !!this.rec && (!this.blows(this.rec) || !!this.rec.air && !this.rec.air.len.length)); }
+
+  lit(k) { return k === 'cut' ? P.cut : k === 'body' ? this.body : true; }      // is this part switched on?
 
   // c: { lat, lng }, a place in the storm; without one it looks for a storm on the map. reach: how far around the place the storm may be, in km. line: a cut to begin with, [[lng, lat], [lng, lat]]
   async start(c = null, { reach = 14, line = null } = {}) {
-    if (S.drive) return; if (this.on) { const q = this.rec && this.rec.Q; if (!c || q && inverse(c.lat, c.lng, q.lat, q.lon).d < 8e3) return; this.stop(); }      // open already: only another storm is a reason to begin again
+    if (S.drive) return; if (line) P.cut = true; if (this.on) { const q = this.rec && this.rec.Q; if (!c || q && inverse(c.lat, c.lng, q.lat, q.lon).d < 8e3) return; this.stop(); }      // open already: only another storm is a reason to begin again
     const E = ctx.engine; if (S.tab !== 'radar') tab('radar'); ctx.slice.stop(); setInspect(false); if (!c) { const wait = setTimeout(toast, 400, 'Looking for the storm'), q = await this.seek(); clearTimeout(wait); if (this.on || S.tab !== 'radar' || S.drive || ctx.slice.active) return; [c, reach] = q; }      // something else was opened meanwhile
     // From the national map, or with a radar that is too far away: the radar that sees this place best
     const at = E.archive; let s = E.siteInfo(); const far = () => !s || inverse(c.lat, c.lng, s[3], s[4]).d > SEES; if (S.src !== 'site' || far()) { const b = S.src !== 'site' || far() ? this.best(c) : null; if (!b) return toast('No radar sees this place'); if (S.src !== 'site') setSource('site'); s = E.siteInfo(); if (!s || b[0] !== s[0]) setSite(b[0], { fly: false, at }); }
-    Object.assign(this, { from: { lat: c.lat, lon: c.lng }, reach, step: {}, fix: [], line: START(), want: line, again: null }); if (!this.open()) return; if (S.playing && metered()) play(false); this.follow();      // on mobile data a loop that plays already does not go on in 3D by itself, for that takes many times as much
+    Object.assign(this, { from: { lat: c.lat, lon: c.lng }, reach, keen: {}, fix: [], line: START(), want: line, again: null }); if (!this.open()) return; if (S.playing && metered()) play(false); this.follow();      // on mobile data a loop that plays already does not go on in 3D by itself, for that takes many times as much
   }
   // The closest radar that is not too close. only: none if there is none like that
   best(c, only) { const L = nearest(c.lat, c.lng, 6, ctx.engine.archive || undefined).filter(q => q.d < SEES); return (L.find(q => q.d > NEAR * 1.3 && q.d < FAR * .95) || !only && L[0] || {}).s; }
@@ -74,20 +70,20 @@ export class Storm3D {
   open() {
     this.leave(); const box = document.createElement('div'); box.id = 'deep'; box.innerHTML = `<canvas id="deep-c"></canvas><canvas id="deep-o" tabindex="0" role="img" aria-label="${hand('The storm in 3D. Drag to turn it')}"></canvas><nav id="deep-side" aria-label="Storm in 3D"></nav>`; $('#shade').after(box);
     try { this.scene = new Scene($('#deep-c')); } catch (e) { console.error(e); box.remove(); toast('This device cannot show storms in 3D'); return false; }
-    this.scene.onback = () => this.fits(); this.o = $('#deep-o'); this.g = this.o.getContext('2d'); if (this.many = ctx.split.on) ctx.split.toggle(); Object.assign(this, { cam: null, own: false, share: 1, slow: 0, ms: 0, t0: 0, drawn: 0, said: null, asked: false, told: false, goal: null, held: null }); this.hot = new Set(); this.on = S.deep = true; this.gen++; this.touched = performance.now(); document.body.classList.add('deep'); ctx.engine.inside(true);
+    this.scene.onback = () => this.fits(); this.o = $('#deep-o'); this.g = this.o.getContext('2d'); if (this.many = ctx.split.on) ctx.split.toggle(); Object.assign(this, { cam: null, own: false, share: 1, coarse: 1, fine: 1, slow: 0, ms: 0, t0: 0, drawn: 0, said: null, asked: false, told: false, goal: null, held: null }); this.hot = new Set(); this.on = S.deep = true; this.gen++; this.touched = performance.now(); document.body.classList.add('deep'); ctx.engine.inside(true);
     $('#hud-status').insertAdjacentHTML('beforebegin', `<div id="hud-eye"><button id="hud-view" aria-label="Back to the first view" hidden><svg><use href="#i-way"/></svg><span></span></button><button id="hud-other" aria-label="Choose another storm on the map"><svg><use href="#i-locate"/></svg><span>Another storm</span></button></div><div id="hud-deep" role="status" hidden><span></span><button hidden></button><i></i></div>`); $('#hud-view').onclick = () => this.home(); $('#hud-other').onclick = () => this.another(); $('#hud-deep button').onclick = e => { const id = e.currentTarget.dataset.site; if (id) { const f = this.rec && this.rec.f; this.goal = f && f.t; setSite(id, { fly: false, at: ctx.engine.archive }); } };
-    this.wire(); this.buttons(); this.fits = () => { this.box = null; if (this.cam && !this.own && !this.swing) this.cam.far = this.fit(this.cam.up); this.dirty = true; this.kick(); }; addEventListener('resize', this.fits); document.addEventListener('visibilitychange', this.fits); const R = new ResizeObserver(this.fits), M = new MutationObserver(this.fits); this.eyes = [R, M]; for (const s of ['#deck', '#sheet']) R.observe($(s)); M.observe($('#sheet'), { attributes: true, attributeFilter: ['class'] }); M.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-beside'] });
+    this.wire(); this.buttons(); this.parts = new Parts(this); this.parts.open(); this.fits = () => { this.box = null; if (this.cam && !this.own && !this.swing) this.cam.far = this.fit(this.cam.up); this.dirty = true; this.kick(); }; addEventListener('resize', this.fits); document.addEventListener('visibilitychange', this.fits); const R = new ResizeObserver(this.fits), M = new MutationObserver(this.fits); this.eyes = [R, M]; for (const s of ['#deck', '#sheet']) R.observe($(s)); M.observe($('#sheet'), { attributes: true, attributeFilter: ['class'] }); M.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-beside'] });
     this.tracks = Promise.race([cells(true), sleep(6e3)]); ctx.flow.sync(); chips(); paint(); if (web) web.room();
-    const n = store.get('deep', 0); if (n < 2) { store.set('deep', n + 1); this.hint = desk() ? 'Drag to turn the storm, scroll to zoom. Drag A or B to move the cut' : 'Drag to turn the storm, pinch to zoom. Drag A or B to move the cut'; } return true;
+    const n = store.get('deep', 0); if (n < 2) { store.set('deep', n + 1); this.hint = desk() ? 'Drag to turn the storm, scroll to zoom. Drag A or B to move the cut' : 'Drag to turn the storm, pinch to zoom. Drag A or B to move the cut'; } else if (!store.get('parts', false)) { store.set('parts', true); this.hint = hint(); } return true;
   }
   stop() {
-    if (!this.on) return; this.on = S.deep = false; this.gen++; cancelAnimationFrame(this.raf); this.raf = 0; clearTimeout(this.due); this.due = 0; removeEventListener('resize', this.fits); document.removeEventListener('visibilitychange', this.fits); for (const e of this.eyes) e.disconnect(); document.body.classList.remove('deep'); this.scene.destroy(); for (const s of ['#deep', '#hud-eye', '#hud-deep']) $(s).remove(); this.kept.clear(); this.fingers.clear(); this.scene = this.rec = this.earth = this.o = this.g = this.swing = this.glide = null;
+    if (!this.on) return; this.on = S.deep = false; this.gen++; cancelAnimationFrame(this.raf); this.raf = 0; clearTimeout(this.due); this.due = 0; removeEventListener('resize', this.fits); document.removeEventListener('visibilitychange', this.fits); for (const e of this.eyes) e.disconnect(); this.parts.close(); document.body.classList.remove('deep'); this.scene.destroy(); for (const s of ['#deep', '#hud-eye', '#hud-deep']) $(s).remove(); this.kept.clear(); this.fingers.clear(); this.scene = this.rec = this.earth = this.o = this.g = this.swing = this.glide = null;
     for (const w of ctx.engine.pool.ws.keys()) ctx.engine.pool.call(w, 'calm', {}).catch(() => {}); if ($('#sheet-t').textContent === 'Storm in 3D') closeSheet(); ctx.engine.inside(false); if (this.many) ctx.split.toggle(); ctx.flow.sync(); chips(); paint(); if (web) web.room();
   }
   /* ---------- another storm ---------- */
   // The map comes back with the scan that is shown, and the next tap on it says where the view goes. The old view is remembered for Cancel.
   another() {
-    const E = ctx.engine, R = this.rec, c = R && R.Q || this.last || this.from; if (!this.on) return; if (S.playing) play(false); const was = { site: E.site, at: E.archive, view: { from: this.from, reach: this.reach, fix: this.fix, line: this.line, step: this.step, want: this.want, again: this.cam && !this.swing ? { cam: { ...this.cam }, own: this.own } : null } };
+    const E = ctx.engine, R = this.rec, c = R && R.Q || this.last || this.from; if (!this.on) return; if (S.playing) play(false); const was = { site: E.site, at: E.archive, view: { from: this.from, reach: this.reach, fix: this.fix, line: this.line, keen: this.keen, want: this.want, again: this.cam && !this.swing ? { cam: { ...this.cam }, own: this.own } : null } };
     this.stop(); this.was = was; S.choosing = true; document.body.classList.add('choosing'); if (!ctx.map.getBounds().contains([c.lon, c.lat])) ctx.map.jumpTo({ center: [c.lon, c.lat] });      // the storm may have moved on, or the view was opened from a page while the map was somewhere else
     $('#hud-main').insertAdjacentHTML('afterend', `<div id="hud-pick" role="status"><span>${hand('Tap the storm that you want to see in\u00a03D')}</span><button>Cancel</button></div>`); $('#hud-pick button').onclick = () => this.back();
   }
@@ -106,19 +102,13 @@ export class Storm3D {
   // Another radar was chosen, at the same time. The storm stays, seen from there. If that radar is too far away the view closes.
   moved() {
     if (!this.on) return; const E = ctx.engine, s = E.siteInfo(), c = this.last || this.from; if (!s || inverse(c.lat, c.lon, s[3], s[4]).d > SEES * 1.05) return this.stop();
-    this.gen++; this.kept.clear(); this.rec = null; this.step = {}; this.asked = false; this.tracks = Promise.race([cells(true), sleep(6e3)]); this.say('Loading ' + s[0]);
+    this.gen++; this.kept.clear(); this.rec = null; this.keen = {}; this.asked = false; this.tracks = Promise.race([cells(true), sleep(6e3)]); this.say('Loading ' + s[0]);
   }
 
   /* ---------- which scan, and what of it ---------- */
   get last() { return this.fix[this.fix.length - 1]; }
-  // The shells of what is chosen. ask: for the worker, all steps as long as none is taken. paint: their colors, say: their values, for step k
-  get shells() {
-    const id = this.id, s = SHELLS[id], u = settings.radarWind, one = table(id).wind ? u === 'mph' ? MI / 3600 : KT : 1, all = s.share ? STEPS[u].slice(s.from) : [s.at || s[u]], step = s.share ? this.step[id] : 0, pick = step === undefined, n = id === 'ROT' ? ' on the scale' : unit(id) && ' ' + unit(id);
-    const list = at => [...(s.around ? [[s.around, [.62, .72, .74, .05]]] : []), ...at.flatMap((v, i) => (s.two ? [-1, 1] : [1]).map(d => id === 'REF' ? [v, [...this.tint(v), s.solid[i]]] : [[d * v * one, s.low ? -1 : d, s.echo, s.least], [...colorAt(id, d * v * one).slice(0, 3).map(c => c / 255), s.solid[i]]]))], part = (at, k) => list(at).map(x => x[k]);
-    return { ask: pick ? all.map(at => part(at, 0)) : part(all[step], 0), per: s.per, share: pick ? s.share : 0, paint: (k = step) => part(all[k], 1), say: (k = step) => k === undefined ? '' : all[k].slice(0, -1).join(', ') + ' and ' + all[k][all[k].length - 1] + n, least: (k = step) => all[k][0] + n };
-  }
-  // Are they on the screen? Only those of what is chosen, never the ones of what was chosen before.
-  get shown() { const b = this.rec && this.rec.body; return this.body && !!b && !b.none && b.id === this.id; }
+  // Is the see-through storm on the screen? Only that of the measurement that is chosen, never the one from before.
+  get shown() { const b = this.rec && this.rec.body; return this.body && !!b && !b.none && b.id === this.of('body'); }
   get storm() { return ctx.layer.opt.storm || [0, 0]; }           // what storm-relative velocity takes off, m/s east and north
   runs(f) { return !!f.vol.liveVol && !f.vol.ended; }             // its scan is still coming in
   sees(R) { return !(R.d < NEAR || R.d > FAR); }
@@ -140,7 +130,7 @@ export class Storm3D {
   // The part of the loop that plays here, from and to which scan: there is not room for all of a long one
   get ring() { const E = ctx.engine, n = E.frames.length, r = this.held; if (n <= MOST) return [0, n - 1]; if (S.playing && r && r[1] < n && E.i >= r[0] && E.i <= r[1]) return r; const a = clamp(E.i - (MOST >> 1), 0, n - MOST); return this.held = [a, a + MOST - 1]; }
   // What a scan has to have, and what it lacks. key: what a part was made with
-  key(k) { const w = (ctx.engine.wind || {}).from || '', m = [this.id, settings.floor, this.id === 'SRV' ? this.storm : '', w]; return (k === 'floor' ? m : k === 'cut' ? [...m, ...this.line.flat().map(v => v.toFixed(2))] : k === 'body' ? [...m, this.shells.ask] : [w, '']).join(); }
+  key(k) { const w = (ctx.engine.wind || {}).from || '', id = this.of(k), m = [id, settings.floor, id === 'SRV' ? this.storm : '', w, k === 'body' ? '' : settings.smooth]; return (k === 'air' ? [w, ''] : k === 'cut' ? [...m, ...this.line.flat().map(v => v.toFixed(2))] : m).join(); }
   wants(R) { const body = P.body ?? (!this.flows || !this.blows(R) || R.air && !R.air.len.length); return PARTS.filter(k => k === 'floor' || k === 'cut' && P.cut || k === 'air' && this.flows && this.blows(R) || k === 'body' && body); }
   stale(R, k) { const p = R[k]; return !p || p.k !== this.key(k) || p.v !== R.v; }
   lacks(f) { const R = this.kept.get(f), run = this.runs(f); if (!R) return true; if (R.lost) return false; if (!R.Q0) return R.tick !== this.tick; return R.redo || R.live !== run || run && R.tick !== this.tick || this.wants(R).some(k => this.stale(R, k)); }
@@ -178,10 +168,9 @@ export class Storm3D {
       Object.assign(R, { src, sure, redo: false, v: R.v + 1, Q0: r.Q, by: r.by }); if (r.by) this.fix = [...this.fix.filter(x => x.v !== src.id), { v: src.id, t: r.Q.t, lat: r.Q.lat, lon: r.Q.lon }].sort((a, b) => a.t - b.t); if (this.want) this.aim(r.Q);
     } else if (run && R.tick !== tick) R.v++;
     for (const what of PARTS) {
-      if (!this.wants(R).includes(what) || !this.stale(R, what)) continue; const id = this.id, B = this.shells, Q = R.Q0, k = this.key(what), v = R.v, old = R[what];      // all of it from the moment of asking: a button may change it while the answer is on its way
-      const q = { Q, what, m: product(id).m, rel: id === 'SRV' ? this.storm : null, floor: settings.floor <= -20 ? -99 : settings.floor, line: this.line, nx: NX, nz: NZ, top: TOP, ...(what === 'body' && { shells: B.ask, per: B.per, share: B.share }), was: old && old.k === k ? old.sign : '' }, r = what === 'floor' ? run && await call(run, q) || base && await call(base, q) : await both(q); if (!ok()) return;
-      if (r && r.same) old.v = v; else R[what] = { id, k, v, sign: r ? r.sign : '', ...(!r ? { none: true, len: [], shells: [] } : what === 'floor' ? { n: r.n, elev: r.elev, start: r.start, rgba: colors(r.v, id) } : what === 'cut' ? { rgba: colors(r.v, id, r.low) } : what === 'body' ? this.hulls(r, B, id) : r) };
-      if (what === 'body' && B.share && r && r.sure) { this.step[id] ??= r.step; if (this.id === id && this.step[id] === r.step) R.body.k = this.key(what); }      // the first scan with echo enough says which step it is from now on. What was made with another one, before or meanwhile, is made again
+      if (!this.wants(R).includes(what) || !this.stale(R, what)) continue; const id = this.of(what), Q = R.Q0, k = this.key(what), v = R.v, old = R[what];      // all of it from the moment of asking: a button may change it while the answer is on its way
+      const q = { Q, what, m: product(id).m, rel: id === 'SRV' ? this.storm : null, floor: settings.floor <= -20 ? -99 : settings.floor, line: this.line, nx: NX, nz: NZ, top: TOP, ...(what === 'body' && { kind: KIND[id] }), was: old && old.k === k ? old.sign : '' }, r = what === 'floor' ? run && await call(run, q) || base && await call(base, q) : await both(q); if (!ok()) return;
+      if (r && r.same) old.v = v; else R[what] = { id, k, v, sign: r ? r.sign : '', ...(!r ? { none: true, len: [] } : what === 'floor' ? { n: r.n, elev: r.elev, start: r.start, rgba: colors(r.v, id) } : what === 'cut' ? { rgba: colors(r.v, id, r.low) } : r) };
       if (what === 'floor') { const t = (R.floor.start || Q.t), s = (t - Q.t) / 1e6, e = E.siteInfo(); R.Q = { ...Q, ...place(Q, Q.move[0] * s, Q.move[1] * s), t }; const p = inverse(e[3], e[4], R.Q.lat, R.Q.lon); R.d = p.d; R.az = p.az; }      // the box goes along with the storm: this is the land below it at the time of the floor
       if (front()) { this.show(R); if (what === 'floor') paint(); }
     }
@@ -189,8 +178,6 @@ export class Storm3D {
     // Unpacked, a scan takes up to 200 MB. Only the one on screen stays like that, for another cut or another product, and none of them while the loop plays.
     const own = [run, base].filter(Boolean), stay = !S.playing && front() ? own : []; for (const v of new Set([...this.hot, ...own])) if (stay.includes(v)) this.hot.add(v); else { this.hot.delete(v); E.pool.call(v.w, 'calm', { vol: v.id }).catch(() => {}); }
   }
-  // The shells as they came from the worker, with their colors and with what the label says. Noise and the smallest bodies are left out, so it cannot say that there is nothing at all.
-  hulls(r, B, id) { const k = B.share ? r.step : undefined, C = B.paint(k), low = SHELLS[id].low, own = r.shells.slice(SHELLS[id].around ? 1 : 0).some(s => s && s.T.length); return { shells: r.shells.map((s, i) => s && { ...s, color: C[i] }), say: own ? `Shells: ${low ? 'under ' : ''}${B.say(k)}` : `${SHELLS[id].around ? 'Only the outline' : 'No shells'}: nothing big ${low ? 'under' : 'over'} ${B.least(k)}` }; }
   keep(R) { const K = this.kept, t = ctx.engine.frame.t; K.set(R.f, R); if (K.size > MOST + 3) for (const f of [...K.keys()].sort((a, b) => Math.abs(b.t - t) - Math.abs(a.t - t)).slice(0, K.size - MOST - 3)) if (f !== R.f) K.delete(f); }
   // The cut of the page it was opened from, as much of it as lies in the box
   aim(Q) {
@@ -202,10 +189,16 @@ export class Storm3D {
   show(R) {
     const C = this.scene, other = this.rec !== R; if (!C || !R.floor) return; this.rec = R; const has = this.has = other ? {} : this.has, put = (k, f, none) => { if (R[k] ? has[k] !== R[k] : other && none) { has[k] = R[k]; if (R[k]) f(R[k]); else none(); } };
     put('floor', x => { C.floor(x.rgba || new Uint8Array(4), x.n || 1, HALF, settings.smooth); this.land(R); }); const cut = x => { C.cut(x && x.rgba || null, NX, NZ, ...this.line, TOP, settings.smooth); this.strokes(); }; put('cut', cut, cut);
-    put('air', x => { C.air(x.P || new Float32Array(0), x.len, x.kind || [], POINTS, EVERY); this.born = performance.now(); }, () => C.air(null, [], [], POINTS, EVERY)); put('body', x => C.shells(x.shells), () => C.shells([]));
+    put('air', x => { C.air(x.P || new Float32Array(0), x.len, x.kind || [], POINTS, EVERY); this.born = performance.now(); }, () => C.air(null, [], [], POINTS, EVERY)); put('body', x => { C.block(x.data || null, x.n, x.nz, x.cell, x.rise); this.redye(); if (this.parts) this.parts.fill(); }, () => C.block(null));
     if (!this.cam) this.enter(); this.marks(); this.dirty = true; this.kick();
   }
-  tint(v) { if (v < 35) return [.36, .8, .64]; const p = table('REF'), L = lut('REF'), k = Math.floor((v + 1 - p.min) / (p.max - p.min) * N) * 4; return [L[k] / 255, L[k + 1] / 255, L[k + 2] / 255]; }
+  // The colors of the see-through storm: again for another block, another gate or another strength. What was looked up in a block stays with it.
+  redye() {
+    const b = this.rec && this.rec.body, C = this.scene; if (!C || !b || b.none) return; const id = b.id, G = gate(id, P.gates[id]), k = JSON.stringify(G); if (KIND[id].self && this.keen[id] === undefined) { const v = fast(b, id); if (v) this.keen[id] = v; }      // from the first scan with echo enough to tell, and then for all of them: so nothing jumps from scan to scan
+    if (!b.known || b.known.least !== G.least) b.known = { least: G.least, ...survey(b, G.least) }; if (b.k1 !== k) Object.assign(b, { k1: k, G, box: room(b, b.known, id, G) }); const t = [id, G.from, G.to, G.way, P.fog, this.keen[id]].join(); if (this.dyed !== t || !this.table) { this.dyed = t; this.table = dye(id, G, P.fog, this.keen[id]); } if (b.box) C.dye(this.table, SIZE, step(id), G.least < -1e8 ? 0 : (G.least + ECHO[0]) / ECHO[1], ...b.box); this.dirty = true; this.kick();
+  }
+  // What the label says about it: which values it shows
+  get label() { const b = this.rec && this.rec.body; if (!this.body || !b || b.id !== this.of('body')) return []; const n = product(b.id), w = b.G ? (words(b.id, b.G) && ' ' + words(b.id, b.G)) + side(b.id, b.G) : '', e = b.G && b.G.least > -1e8 ? `, echo over ${b.G.least} dBZ` : ''; return b.none ? [`This scan has no ${n.name.toLowerCase()}`].filter(t => !(this.said || '').startsWith(t)) : b.box ? [`See-through: ${n.short}${w}${e}`, `See-through: ${n.short}${w}`, `${n.short}${w}`] : [`See-through: nothing${w}${e}`, `Nothing${w}`]; }
   // The land below the box: roads, borders and towns. The picture reaches further than the box, so that a storm can move on over it for a while.
   async land(R) {
     const Q = R.Q, C = this.scene, at = M => spot(Q, M.lat, M.lon), fits = M => M && spot(this.rec.Q, M.lat, M.lon).every(v => Math.abs(v) < LAND - HALF); this.towns = towns(Q); if (fits(this.earth)) return C.land(...at(this.earth));
@@ -223,7 +216,7 @@ export class Storm3D {
   say(text, frac) { const e = $('#hud-deep'), k = [text, frac].join(); if (!e || k === this.said) return; this.said = k; e.hidden = !text; e.children[0].textContent = hand(text || ''); const b = e.children[1]; b.hidden = true; delete b.dataset.site; e.lastElementChild.style.width = frac && frac < 1 ? Math.round(frac * 100) + '%' : 0; this.dirty = true; this.kick(); }
   note() {
     const E = ctx.engine, f = E.frame, R = f && this.kept.get(f); if (!R || this.lacks(f) && !R.floor) return; if (!R.floor) return this.say(this.runs(f) ? 'Waiting for more of this scan' : 'This scan has nothing here'); const s = E.siteInfo(), mi = Math.round(R.d / MI), low = R.d * Math.sin((R.floor.elev || .5) * RAD) + R.d * R.d / 17e6, o = this.sees(R) ? null : this.best({ lat: R.Q.lat, lng: R.Q.lon }, true), no = this.flows ? ', so there are no streaks' : '';
-    this.said = null; this.say(R.floor.none ? `This scan has no ${product(this.id).name.toLowerCase()}` : R.d < NEAR ? `Only ${mi} mi from ${s[0]}. That is too close to see the upper part of the storm${no}` : R.d > FAR ? `${mi} mi from ${s[0]}. Its lowest beam is ${(Math.round(low / FT / 500) * 500).toLocaleString()} ft up here${no}` : !R.by ? 'No strong storm here right now' + no : this.flows && R.air && !R.air.len.length ? 'No strong updraft found, so there are no streaks' : '');
+    const none = R.floor.none ? 'floor' : P.cut && R.cut && R.cut.none && R.cut.id === this.of('cut') ? 'cut' : ''; this.said = null; this.say(none ? `This scan has no ${product(this.of(none)).name.toLowerCase()}` : R.d < NEAR ? `Only ${mi} mi from ${s[0]}. That is too close to see the upper part of the storm${no}` : R.d > FAR ? `${mi} mi from ${s[0]}. Its lowest beam is ${(Math.round(low / FT / 500) * 500).toLocaleString()} ft up here${no}` : !R.by ? 'No strong storm here right now' + no : this.flows && R.air && !R.air.len.length ? 'No strong updraft found, so there are no streaks' : '');
     if (o && o[0] !== s[0]) { const b = $('#hud-deep button'); b.hidden = false; b.dataset.site = o[0]; b.textContent = `Use ${o[0]}, ${o[1]}`; } this.dirty = true;
   }
   touch() { if (this.on) { this.dirty = true; this.kick(); } }     // the finder has looked at another scan
@@ -248,8 +241,13 @@ export class Storm3D {
   frame(now) {
     this.raf = 0; const R = this.rec, c = this.cam, C = this.scene; if (!this.on || document.hidden || !c || !R) return; const live = this.flows && !!R.air && R.air.len.length > 0 && this.blows(R), runs = live && !still.matches; if (runs && now - this.touched > CALM && !this.swing && !this.glide && !this.dirty && now - this.drawn < 28) return this.kick();
     const dt = this.drawn ? clamp(now - this.drawn, 0, 100) : 16; if (runs && this.drawn) this.pace(now - this.drawn); this.drawn = now; if (this.swing) { this.swing(now); this.dirty = true; } else if (this.glide) { const v = this.glide, k = .994 ** dt; c.az += v[0] * dt; c.up = clamp(c.up + v[1] * dt, 3, 89); v[0] *= k; v[1] *= k; if (Math.hypot(...v) < .004) this.glide = null; this.dirty = true; }
-    this.t0 += dt / 1000 * RATE; const W = innerWidth, H = innerHeight, [x, y, X, Y] = this.area, born = clamp((now - (this.born || 0)) / 300, 0, 1), a = k => [...AIR[k][1], P[k] ? born : 0]; C.size(W, H, Math.min(devicePixelRatio || 1, this.share < .5 ? 1.25 : 2)); C.look(c, [(x + X) / 2 - W / 2, (y + Y) / 2 - H / 2 + (desk() ? 14 : clamp((Y - y) * .08, 10, 48))]);
-    C.draw({ cut: P.cut, body: this.shown, air: live, time: still.matches ? 40 : this.t0, tail: TAIL, colors: [a('feed'), a('up'), a('down')], share: this.share, back: [.04, .063, .067], ground: [.082, .125, .135], faint: clamp(settings.opacity + .04, 0, 1) * (this.shown && !P.cut && this.id !== 'REF' ? DIM : 1) }); if (this.dirty) { this.dirty = false; this.names(); } if (runs || this.swing || this.glide) this.kick();
+    this.t0 += dt / 1000 * RATE; const W = innerWidth, H = innerHeight, [x, y, X, Y] = this.area, born = clamp((now - (this.born || 0)) / 300, 0, 1), a = k => [...AIR[k][1], P[k] ? born : 0]; C.size(W, H, Math.min(devicePixelRatio || 1, this.share < .5 ? 1.25 : 2)); const fog = this.shown && !!R.body.box, twin = fog && this.of('body') === this.of('floor'), moves = this.turns(now, dt, fog); C.look(c, [(x + X) / 2 - W / 2, (y + Y) / 2 - H / 2 + (desk() ? 14 : clamp((Y - y) * .08, 10, 48))]);
+    C.draw({ cut: P.cut, body: fog, solid: P.wall, front: before(this.of('body'), P.gates[this.of('body')]), fine: moves ? this.coarse : Math.min(1, this.coarse * 1.7), air: live, time: still.matches ? 40 : this.t0, tail: TAIL, colors: [a('feed'), a('up'), a('down')], share: this.share, back: [.04, .063, .067], ground: [.082, .125, .135], faint: clamp(settings.opacity + .04, 0, 1) * (twin ? P.cut ? .85 : .6 : 1) }); if (this.dirty) { this.dirty = false; this.names(); } if (runs || this.swing || this.glide) this.kick();      // twin: below a cloud of the same colors the floor stays darker
+  }
+  // Drawing the see-through storm takes a slow phone long, but only when the eye moves, for then it is drawn anew. So it is drawn coarser then if need be, and finer as soon as the eye rests. Says whether it moves
+  turns(now, dt, fog) {
+    const k = this.scene.M.join(), was = this.eye1 !== k; this.eye1 = k; if (was) this.moved1 = now; const moves = !!this.moved1 && now - this.moved1 < 160; if (!fog) return moves; if (was && this.ran && dt < 400) { this.lag = this.lag ? this.lag * .8 + dt * .2 : dt; if (++this.many1 > 6 && this.lag > 42 && this.coarse > .36) { this.coarse *= .8; this.many1 = 0; } } else { this.lag = 0; this.many1 = 0; } this.ran = was;
+    if (moves) { clearTimeout(this.rest); this.rest = setTimeout(() => this.kick(), 180); } return moves;
   }
   pace(ms) { if (ms > 250) return; this.ms = this.ms ? this.ms * .95 + ms * .05 : ms; if (++this.slow > 50 && this.ms > 29 && this.share > .4) { this.share *= .75; this.slow = 0; } }      // a slow phone gets fewer streaks, and in the end a coarser picture
 
@@ -258,19 +256,20 @@ export class Storm3D {
   spins(R) { const F = ctx.finder, L = F.on && F.of(R.f), T = L ? F.marked(L).map(s => ({ n: LEVELS[s.level].n || 'Rotation', at: [...spot(R.Q, s.lat, s.lon), 0] })).filter(t => Math.max(Math.abs(t.at[0]), Math.abs(t.at[1])) < HALF).slice(0, 3) : [], e = R.air && R.air.eye; return T.length || !e || e.v < 18 ? T : [{ n: 'Rotation', at: [e.x, e.y, 0] }]; }
   // Does the cut stand between the eye and this place? Where it has nothing to show one can see through it.
   hides(p, far = 0) {                                            // far: only what is at least so many km behind it
-    const c = P.cut && this.rec.cut, [A, B] = this.line; if (!c || !c.rgba) return false; const e = this.scene.eye, dx = B[0] - A[0], dy = B[1] - A[1], side = q => dy * (q[0] - A[0]) - dx * (q[1] - A[1]), a = side(e), b = side(p); if (a * b >= 0 || Math.abs(b) < far * Math.hypot(dx, dy)) return false;
+    const c = P.cut && P.wall > .55 && this.rec.cut, [A, B] = this.line; if (!c || !c.rgba) return false; const e = this.scene.eye, dx = B[0] - A[0], dy = B[1] - A[1], side = q => dy * (q[0] - A[0]) - dx * (q[1] - A[1]), a = side(e), b = side(p); if (a * b >= 0 || Math.abs(b) < far * Math.hypot(dx, dy)) return false;
     const t = a / (a - b), h = [0, 1, 2].map(k => e[k] + (p[k] - e[k]) * t), u = ((h[0] - A[0]) * dx + (h[1] - A[1]) * dy) / (dx * dx + dy * dy); return u > 0 && u < 1 && h[2] > 0 && h[2] < TOP && c.rgba[(Math.floor(h[2] / TOP * NZ) * NX + Math.floor(u * NX)) * 4 + 3] > 127;
   }
   names() {
     const o = this.o, g = this.g, C = this.scene, W = innerWidth, H = innerHeight, r = Math.min(3, devicePixelRatio || 1), R = this.rec, big = desk(), [x0, y0, X, Y] = this.area, px = big ? 17 : 15, font = (w, s) => { g.font = `${w} ${s}px ${FONT}`; }; if (o.width !== Math.round(W * r)) o.width = Math.round(W * r); if (o.height !== Math.round(H * r)) o.height = Math.round(H * r); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, W, H); g.textBaseline = 'middle'; g.lineJoin = 'round';
     const taken = [...$('#hud').children, $('#deep-side'), $('#step'), $('#zoom')].filter(Boolean).map(e => e.getBoundingClientRect()).filter(b => b.width).map(b => [b.left, b.top, b.right, b.bottom]), hit = (a, b, m = 5) => a[0] < b[2] + m && a[2] > b[0] - m && a[1] < b[3] + m && a[3] > b[1] - m, halo = (t, x, y, c = '#f1f4f2') => { g.lineWidth = 3.5; g.strokeStyle = '#0a1011d9'; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y); };
-    const wind = /^(VEL|SRV)$/.test(this.id) && !R.floor.none, base = Y - (wind ? 30 : 8), told = this.shown ? R.body.say : '', [A, B] = this.line, L = [], tags = []; this.pins = []; if (P.cut) { [A, B, [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2]].forEach((p, i) => { const q = C.spot([...p, .03]); if (q) this.pins.push([i, q[0], q[1]]); }); const [a, b] = this.pins; if (this.pins.length === 3 && Math.hypot(a[1] - b[1], a[2] - b[2]) < 100) this.pins.pop(); for (const [i, x, y] of this.pins) { const m = i > 1 ? 11 : 15; taken.push([x - m, y - m, x + m, y + m]); } }
-    font(500, big ? 16 : 14); const long = g.measureText(told).width, toldAt = [big ? (x0 + X - long) / 2 : x0 + 12, Y - (!wind ? 14 : big ? 36 : 33)]; if (told) taken.push([toldAt[0], toldAt[1] - 6, toldAt[0] + long, toldAt[1] + 6]);
+    const wind = [['floor', true], ['cut', P.cut], ['body', this.shown]].some(([k, on]) => on && /^(VEL|SRV)$/.test(this.of(k)) && R[k] && !R[k].none), base = Y - (wind ? 30 : 8), [A, B] = this.line, L = [], tags = []; this.pins = []; if (P.cut) { [A, B, [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2]].forEach((p, i) => { const q = C.spot([...p, .03]); if (q) this.pins.push([i, q[0], q[1]]); }); const [a, b] = this.pins; if (this.pins.length === 3 && Math.hypot(a[1] - b[1], a[2] - b[2]) < 100) this.pins.pop(); for (const [i, x, y] of this.pins) { const m = i > 1 ? 11 : 15; taken.push([x - m, y - m, x + m, y + m]); } }
+    font(500, big ? 16 : 14); const bar = $('#deep-side').getBoundingClientRect(), X1 = bar.bottom > Y - 42 ? Math.min(X, bar.left) : X, told = this.label.find((t, i, L) => i === L.length - 1 || g.measureText(t).width < X1 - x0 - 24) || '', long = g.measureText(told).width, toldAt = [big ? (x0 + X - long) / 2 : x0 + 12, Y - (!wind ? 14 : big ? 36 : 33)]; if (told) taken.push([toldAt[0], toldAt[1] - 6, toldAt[0] + long, toldAt[1] + 6]);
     // The names with a line to what they are about. Each looks for a free place around it, and stays where it was as long as it can.
     const F = R.air; if (P.names) { for (const t of this.spins(R)) L.push({ ...t, k: t.n + L.length, want: 90 }); if (F && this.flows && this.blows(R)) for (const [k, want] of [['up', -45], ['down', 180], ['feed', 20]]) if (P[k] && F[k] && (k === 'up' || !this.hides(F[k], 2.5))) L.push({ k, n: AIR[k][0] + (AIR[k][3] || ''), c: AIR[k][1], at: F[k], want }); } font(600, px);
+    const through = ([ax, ay], [bx, by], q) => { let u = 0, v = 1; for (const [a, d, lo, hi] of [[ax, bx - ax, q[0], q[2]], [ay, by - ay, q[1], q[3]]]) { if (Math.abs(d) < 1e-6) { if (a < lo || a > hi) return false; continue; } const m = (lo - a) / d, n = (hi - a) / d; u = Math.max(u, Math.min(m, n)); v = Math.min(v, Math.max(m, n)); } return u < v; }, ends = (p, b) => [clamp(p[0], b[0] + 6, b[2] - 6), clamp(p[1], b[1], b[3])];      // does the line from a to b run through a box?
     for (const t of L) {
       const p = C.spot(t.at); if (!p || p[0] < x0 || p[0] > X || p[1] < y0 || p[1] > Y) continue; const w = g.measureText(t.n).width + (t.c ? 32 : 18), h = px + 13, was = this.tags.get(t.k), far = big ? 74 : 46; let best = null, least = 1e9;
-      for (const f of [1, 1.5, 2.1, 2.8]) for (let i = 0; i < 16; i++) { const a = i * 22.5 * RAD, cx = p[0] + Math.cos(a) * (far * f + w / 2), cy = p[1] + Math.sin(a) * (far * f * .9 + h / 2), b = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], c = Math.abs((i * 22.5 - t.want + 540) % 360 - 180) + (f - 1) * 70 - (was === i + f * 100 ? 65 : 0); if (c >= least || b[0] < x0 + 6 || b[2] > X - 6 || b[1] < y0 + 6 || b[3] > base || taken.some(q => hit(b, q))) continue; least = c; best = [b, i + f * 100]; }
+      for (const f of [1, 1.5, 2.1, 2.8]) for (let i = 0; i < 16; i++) { const a = i * 22.5 * RAD, cx = p[0] + Math.cos(a) * (far * f + w / 2), cy = p[1] + Math.sin(a) * (far * f * .9 + h / 2), b = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], c = Math.abs((i * 22.5 - t.want + 540) % 360 - 180) + (f - 1) * 70 - (was === i + f * 100 ? 65 : 0) + tags.reduce((s, [, q, o]) => s + (through(ends(p, b), p, o) || through(ends(q, o), q, b) ? 150 : 0), 0); if (c >= least || b[0] < x0 + 6 || b[2] > X - 6 || b[1] < y0 + 6 || b[3] > base || taken.some(q => hit(b, q))) continue; least = c; best = [b, i + f * 100]; }
       if (best) { this.tags.set(t.k, best[1]); taken.push(best[0]); tags.push([t, p, best[0]]); }
     }
     // The letters of the compass, the heights and the towns, only where there is room
@@ -283,11 +282,11 @@ export class Storm3D {
       g.beginPath(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(x, y); g.lineTo(x + a * 5.5, y + b * 5.5); } g.lineWidth = 1.6; g.stroke();
     }
     font(600, px); g.textAlign = 'left'; for (const [t, p, b] of tags) {
-      const cx = clamp(p[0], b[0] + 6, b[2] - 6), cy = clamp(p[1], b[1], b[3]); g.strokeStyle = '#0a1011b0'; g.lineWidth = 3.4; g.beginPath(); g.moveTo(cx, cy); g.lineTo(p[0], p[1]); g.stroke(); g.strokeStyle = '#ffffffe0'; g.lineWidth = 1.4; g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(p[0], p[1], 2.6, 0, 7); g.fill();
-      g.beginPath(); g.roundRect ? g.roundRect(b[0], b[1], b[2] - b[0], b[3] - b[1], 7) : g.rect(b[0], b[1], b[2] - b[0], b[3] - b[1]); g.fillStyle = '#101819f0'; g.fill(); g.strokeStyle = '#ffffffb8'; g.lineWidth = 1.3; g.stroke(); let x = b[0] + 9; if (t.c) { g.fillStyle = css(t.c); g.beginPath(); g.arc(x + 4, (b[1] + b[3]) / 2, 4.6, 0, 7); g.fill(); x += 14; } g.fillStyle = '#fff'; g.fillText(t.n, x, (b[1] + b[3]) / 2 + 1);
+      const [cx, cy] = ends(p, b); g.strokeStyle = '#0a1011b0'; g.lineWidth = 3.4; g.beginPath(); g.moveTo(cx, cy); g.lineTo(p[0], p[1]); g.stroke(); g.strokeStyle = '#ffffffe0'; g.lineWidth = 1.4; g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(p[0], p[1], 2.6, 0, 7); g.fill();
+      g.beginPath(); g.roundRect(b[0], b[1], b[2] - b[0], b[3] - b[1], 7); g.fillStyle = '#101819f0'; g.fill(); g.strokeStyle = '#ffffffb8'; g.lineWidth = 1.3; g.stroke(); let x = b[0] + 9; if (t.c) { g.fillStyle = css(t.c); g.beginPath(); g.arc(x + 4, (b[1] + b[3]) / 2, 4.6, 0, 7); g.fill(); x += 14; } g.fillStyle = '#fff'; g.fillText(t.n, x, (b[1] + b[3]) / 2 + 1);
     }
-    // What the shells go around, and what the two colors of the wind mean here: which way it is to the radar
-    font(500, big ? 16 : 14); if (told) halo(told, ...toldAt); if (wind) { const a = way(R.az + 180), z = way(R.az), fits = X - x0 - 34, len = t => t.map(s => g.measureText(s).width + 16), m = [[`Toward the radar (moving ${a})`, `Away from the radar (moving ${z})`], [`Toward radar (moving ${a})`, `Away from radar (moving ${z})`], [`To radar (${a})`, `Away from it (${z})`], ['To radar', 'Away']].slice(big ? 0 : 1).find((t, i, L) => i === L.length - 1 || len(t)[0] + len(t)[1] < fits), w = len(m), l = big ? (x0 + X - w[0] - w[1] - 26) / 2 : x0 + 12, x = [l, big ? l + w[0] + 26 : X - 12 - w[1]]; m.forEach((t, i) => { g.fillStyle = ['#14c95e', '#f0443a'][i]; g.beginPath(); g.arc(x[i] + 5, Y - 15, 5, 0, 7); g.fill(); halo(t, x[i] + 16, Y - 14); }); }
+    // What the see-through storm shows, and what the two colors of the wind mean here: which way it is to the radar
+    font(500, big ? 16 : 14); if (told) halo(told, ...toldAt); if (wind) { const a = way(R.az + 180), z = way(R.az), fits = X1 - x0 - 34, len = t => t.map(s => g.measureText(s).width + 16), m = [[`Toward the radar (moving ${a})`, `Away from the radar (moving ${z})`], [`Toward radar (moving ${a})`, `Away from radar (moving ${z})`], [`To radar (${a})`, `Away from it (${z})`], ['To radar', 'Away']].slice(big ? 0 : 1).find((t, i, L) => i === L.length - 1 || len(t)[0] + len(t)[1] < fits), w = len(m), l = big ? (x0 + X - w[0] - w[1] - 26) / 2 : x0 + 12, x = [l, big ? l + w[0] + 26 : X1 - 12 - w[1]]; m.forEach((t, i) => { g.fillStyle = ['#14c95e', '#f0443a'][i]; g.beginPath(); g.arc(x[i] + 5, Y - 15, 5, 0, 7); g.fill(); halo(t, x[i] + 16, Y - 14); }); }
     const v = $('#hud-view'), t = this.cam.up > 72 ? 'From above' : 'From the ' + way(this.cam.az + 180); if (v.lastElementChild.textContent !== t) v.lastElementChild.textContent = t; v.firstElementChild.style.transform = `rotate(${Math.round(-this.cam.az)}deg)`;
   }
 
@@ -324,21 +323,28 @@ export class Storm3D {
   /* ---------- buttons ---------- */
   buttons() {
     const b = (k, icon, name, n, on) => `<button data-deep="${k}" aria-label="${name}" data-n="${n}"${on ? ' aria-pressed="false"' : ''}><svg><use href="#i-${icon}"/></svg></button>`, e = $('#deep-side'); e.innerHTML = b('x', 'x', 'Back to the map', 'Close') + b('air', 'wind', 'Moving air', 'Air', 1) + b('body', 'cloud', 'See-through storm', 'Storm', 1) + b('cut', 'slice', 'Cut', 'Cut', 1) + b('spin', 'spin', 'Turn it by a quarter', 'Turn') + b('more', 'tools', 'What to show', 'Options');
-    e.onclick = x => { const q = x.target.closest('[data-deep]'), k = q && q.dataset.deep; if (k === 'x') this.stop(); else if (k === 'more') this.options(); else if (k === 'spin') this.turn({ az: Math.round((this.cam || { az: 0 }).az / 90) * 90 + 90 }, true, 700); else if (k) { if (k === 'body' && !this.body) P.cut = false; if (k === 'cut' && !P.cut) P.body = false; this.flip(k); } }; this.marks();      // the wall would hide most of the see-through storm: here one takes the place of the other. The options can show both
+    e.onclick = x => { const q = x.target.closest('[data-deep]'), k = q && q.dataset.deep; if (k === 'x') this.stop(); else if (k === 'more') this.options(); else if (k === 'spin') this.turn({ az: Math.round((this.cam || { az: 0 }).az / 90) * 90 + 90 }, true, 700); else if (k) this.flip(k); }; this.marks();
   }
   // One of the switches. air is the main one of the three streams
   flip(k) {
     if (AIR[k] && !P.air) { P.air = P[k] = true; } else P[k] = k === 'body' ? !this.body : !P[k]; if (k === 'air' && P.air && !this.flows) P.up = P.down = P.feed = true; if (AIR[k] && !this.flows) P.air = false;
     saveSettings(); this.marks(); if (this.scene) { this.strokes(); this.touched = performance.now(); this.dirty = true; this.kick(); this.run(); this.note(); }
   }
-  marks() { const on = k => !!(k === 'body' ? this.body : P[k]); for (const b of $$('#deep-side [aria-pressed]')) b.setAttribute('aria-pressed', on(b.dataset.deep)); for (const b of $$('#sheet [data-show]')) b.setAttribute('aria-checked', on(b.dataset.show)); const t = $('#sheet [data-show=body] small'); if (t) t.textContent = this.tells; }
-  get tells() { const { tell: [a, b], low } = SHELLS[this.id], v = this.shells.say(); return a + (v && `, ${low ? 'under' : 'at'} ${v}`) + b; }
-  choose(id) { if (id === P.id) return; P.id = id; saveSettings(); chips(); paint(); this.marks(); this.dirty = true; this.kick(); this.run(); }
-  options() {
-    const row = (k, n, s, c) => `<button class="row" role="switch" aria-checked="false" data-show="${k}"${c ? ' style="padding-left:18px"' : ''}>${c ? `<i style="flex:none;width:14px;height:14px;border-radius:50%;background:${css(c)}"></i>` : ''}<span class="g"><b>${n}</b>${s ? `<small>${s}</small>` : ''}</span><i class="sw"></i></button>`;
-    const b = sheet('Storm in 3D', row('air', 'Moving air', 'Streaks along the way that the air takes through the storm, about 150 times as fast as it really goes') + ['up', 'down', 'feed'].map(k => row(k, AIR[k][0], AIR[k][2], AIR[k][1])).join('') + row('body', 'See-through storm', this.tells) + row('cut', 'Cut', 'A wall through the storm with what the radar measured. Drag A, B or the dot between them') + row('names', 'Names', 'The labels: what is what, and the towns')
+  marks() { const on = k => !!(k === 'body' ? this.body : P[k]); for (const b of $$('#deep-side [aria-pressed]')) b.setAttribute('aria-pressed', on(b.dataset.deep)); for (const b of $$('#sheet [data-show]')) b.setAttribute('aria-checked', on(b.dataset.show)); if (this.parts) { this.parts.mark(); this.parts.fill(); } }
+  // A measurement for one of the parts, or for all three. The others keep what they have, also those that went along with the floor so far
+  choose(id) { const k = this.part; if (!this.lit(k)) this.flip(k); this.give(k, id); }
+  give(k, id) {
+    const was = NAMED.map(p => this.of(p)), to = NAMED.map((p, i) => k === 'all' || k === p ? id : was[i]); if (!KIND[id] || to.join() === was.join()) return;
+    [P.id, P.cutId, P.bodyId] = to; saveSettings(); chips(); paint(); this.marks(); this.dirty = true; this.kick(); this.run(); this.note();
+  }
+  // Something was set on the page with the layers, which on a computer can be open beside the view: the units of the wind, the least echo, smooth pictures
+  tuned() { if (this.on) { this.marks(); this.redye(); this.touch(); this.run(); } }
+  row(k, n, s, c) { return `<button class="row" role="switch" aria-checked="false" data-show="${k}"${c ? ' style="padding-left:18px"' : ''}>${c ? `<i style="flex:none;width:14px;height:14px;border-radius:50%;background:${css(c)}"></i>` : ''}<span class="g"><b>${n}</b>${s ? `<small>${s}</small>` : ''}</span><i class="sw"></i></button>`; }
+  // to: the part that somebody wants to set
+  options(to) {
+    const b = sheet('Storm in 3D', this.parts.html() + this.row('air', 'Moving air', 'Streaks along the way that the air takes through the storm, about 150 times as fast as it really goes') + ['up', 'down', 'feed'].map(k => this.row(k, AIR[k][0], AIR[k][2], AIR[k][1])).join('') + this.row('names', 'Names', 'The labels: what is what, and the towns')
       + `<h3 class="h">What is measured, and what is not</h3><p class="small">In every scan the radar goes around at up to 15 heights. Put on top of each other, they make this picture. It is drawn 1.7 times as tall as the storm is.</p><p class="small" style="padding-top:10px">A radar only measures how fast the air comes closer or moves away. The wind sideways is worked out from that at every height. Up and down it cannot see at all. But air does not vanish: where it flows together near the ground and apart higher up, it must rise in between. That is what the streaks show.</p>
-      <p class="small" style="padding-top:10px">This was tested on 28 scans of storms with tornadoes. Four of them were too close to the radar. In 23 of the other 24 it found an updraft. In 18 there was a second sign of where the air really rises: raindrops carried far above the freezing level. Of two spots equally far from the rotation, the one with such drops had the stronger calculated lift in 66 of 100 comparisons, where 50 would be chance. So take the updraft as a reasonable guess of where the air rises. How fast it does is a rough one, and all strong updrafts look about the same here.</p><p class="small" style="padding-top:10px">Where air sinks, the same sums could not tell: in 22 of those storms they let it sink in heavy rain no more often than anywhere else. So the rear-flank downdraft is drawn where it usually is, behind the rotation and to the right of it, seen the way the storm goes. Nearly every storm that turns this strongly has one. Its way sideways is that of the measured wind.</p><p class="mute small" style="padding-top:10px">It shows the storm at the time of the scan, not what comes next. It works best 15 to 80 miles from a radar. Closer than 12 miles the radar cannot see the top of the storm, and further away it misses the lowest mile.</p>`, { peek: true });
-    b.onclick = e => { const x = e.target.closest('[data-show]'); if (x) this.flip(x.dataset.show); }; this.marks();
+      <p class="small" style="padding-top:10px">This was tested on 28 scans of storms with tornadoes. Four of them were too close to the radar. In 23 of the other 24 it found an updraft. In 18 there was a second sign of where the air really rises: raindrops carried far above the freezing level. Of two spots equally far from the rotation, the one with such drops had the stronger calculated lift in 66 of 100 comparisons, where 50 would be chance. So take the updraft as a reasonable guess of where the air rises. How fast it does is a rough one, and all strong updrafts look about the same here.</p><p class="small" style="padding-top:10px">Where air sinks, the same sums could not tell: in 22 of those storms they let it sink in heavy rain no more often than anywhere else. So the rear-flank downdraft is drawn where it usually is, behind the rotation and to the right of it, seen the way the storm goes. Nearly every storm that turns this strongly has one. Its way sideways is that of the measured wind.</p><p class="mute small" style="padding-top:10px">It shows the storm at the time of the scan, not what comes next. It works best 15 to 80 miles from a radar. Closer than 12 miles the radar cannot see the top of the storm, and further away it misses the lowest mile.</p>`, { peek: true, onclose: () => document.body.classList.remove('tuning') }); document.body.classList.toggle('tuning', !desk());
+    b.onclick = e => { const x = e.target.closest('[data-show]'); if (x) this.flip(x.dataset.show); }; this.parts.wire(b, to); this.marks();
   }
 }

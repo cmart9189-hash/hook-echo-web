@@ -180,82 +180,49 @@
     return { v: o, low, elevs: F.map(t => t.elev) };
   }
 
-  // ---- the body of the storm ----
-  // Shells through all places with the same strength of echo, one inside the other. Or around those where another measurement is beyond some value: fast air, or low correlation. Those count only inside of
-  // echo: the insects around a radar fly with the wind too, and where next to nothing comes back the correlation is noise.
-  const CELL = .75, RISE = .5, FLOORS = 40, NONE = -12, LOW = 7, ENOUGH = 500;      // km between nodes sideways and upwards, how many levels, what counts for no echo (dBZ), up to where the strength of the wind is judged (km), and how many nodes with echo that takes (140 km3)
-  // What one tilt says at the nodes. r: the echo there, for any other measurement. Of that only the places count where the radar could tell: v is NaN where it knows less than three of nine. rel: as for the floor
-  function bodyTilt(Q, t, r = null, rel = null) {
-    const W = win(Q, CELL, t.start), n = W.nx, v = new Float32Array(n * n), h = new Float32Array(n * n), el = t.elev * RAD, e = CELL * 333;
-    for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) {
-      const p = polar(Q.place, W.x0 + i * W.s, W.y0 + j * W.s), da = e / (TAU * Math.max(p.d, 2000)); h[k] = high(el, slant(el, p.d)) / 1000; let s = 0, c = 0;      // the mean of nine places in the square
-      for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) { const x = gate(t, p.d + b * e, (p.a + a * da + 1) % 1); if (!r) s += x < FOLD ? Math.max(NONE, x) : NONE; else if (x < FOLD) { s += x; c++; } }
-      v[k] = !r ? s / 9 : c < 3 ? NaN : s / c - (rel ? rel[0] * Math.sin(p.a * TAU) + rel[1] * Math.cos(p.a * TAU) : 0);
+  // ---- the see-through storm ----
+  // A block of everything that the radar measured, for the eye to look into (scene3.js). No part of the storm is left out: between two beams it goes in a straight line, as in the cut, and at the sides it ends like a piece of cake.
+  const CELL = .5, RISE = .5, FLOORS = 40, NONE = -12, ECHO = 92;      // km between its places sideways and upwards, how many levels; what counts for no echo, and how many dBZ above that the largest byte stands for
+  // What one tilt says at the places of a level: the mean of four around each, NaN where it knows less than two of them. h: how high the beam is there, w: half its width. rel: as for the floor.
+  // mid: the middle one of five instead, the gate at the place and the ones next to it on all four sides. That is for the correlation: a single gate that is wrong is always too low there, and in a mean it would look like debris.
+  function blockTilt(Q, t, rel = null, mid = false) {
+    const five = [0, 0, 0, 0, 0], W = win(Q, CELL, t.start), n = W.nx, v = new Float32Array(n * n), h = new Float32Array(n * n), w = new Float32Array(n * n), { data, ng, r0, dr, scale, offset } = t.d, el = t.elev * RAD, e = CELL * 250, m = t.n, lat = Q.place.lat * RAD, s1 = Math.sin(lat), c1 = Math.cos(lat), se = Math.sin(el);
+    const S = new Float64Array(n), C = new Float64Array(n); for (let i = 0; i < n; i++) { const l = ((W.x0 + i * W.s) * 360 - 180 - Q.place.lon) * RAD; S[i] = Math.sin(l); C[i] = Math.cos(l); }      // the same as polar(), but what is the same all along a row or a column is worked out only once
+    for (let j = 0, k = 0; j < n; j++) {
+      const y = Math.atan(Math.sinh((.5 - W.y0 - j * W.s) * TAU)), s2 = Math.sin(y), c2 = Math.cos(y); for (let i = 0; i < n; i++, k++) {
+        const E = S[i] * c2, N = c1 * s2 - s1 * c2 * C[i], far = Math.sqrt(E * E + N * N), d = RE * Math.atan2(far, s1 * s2 + c1 * c2 * C[i]), q = Math.atan2(E, N) / TAU, z = q < 0 ? q + 1 : q, r = slant(el, d), da = e / (TAU * Math.max(d, 2000)); h[k] = (Math.sqrt(r * r + KA * KA + 2 * r * KA * se) - KA) / 1000; w[k] = r * .0083 / 1000;
+        if (mid) {
+          const u = Math.floor(z * m) % m, o = Math.round((r - r0) / dr); let c = 0; for (let p = 0; p < 5; p++) { const y = p === 1 ? o - 1 : p === 2 ? o + 1 : o; if (y < 0 || y >= ng) continue; const x = data[(p === 3 ? u + m - 1 : p === 4 ? u + 1 : u) % m * ng + y]; if (x > 1) { let i = c++; for (; i && five[i - 1] > x; i--) five[i] = five[i - 1]; five[i] = x; } }
+          v[k] = c < 3 ? NaN : ((c & 1 ? five[c >> 1] : (five[c / 2 - 1] + five[c / 2]) / 2) - offset) / scale; continue;
+        }
+        const a = Math.floor((z - da + 1) * m) % m * ng, b = Math.floor((z + da) * m) % m * ng, g = Math.round((r - e - r0) / dr), f = Math.round((r + e - r0) / dr); let s = 0, c = 0, x;
+        if (g >= 0 && g < ng) { if ((x = data[a + g]) > 1) { s += x; c++; } if ((x = data[b + g]) > 1) { s += x; c++; } } if (f >= 0 && f < ng) { if ((x = data[a + f]) > 1) { s += x; c++; } if ((x = data[b + f]) > 1) { s += x; c++; } }
+        v[k] = c < 2 ? NaN : (s / c - offset) / scale - (rel ? (rel[0] * E + rel[1] * N) / (far || 1) : 0);
+      }
     }
-    return r ? { elev: t.elev, start: t.start, v, h, r } : { elev: t.elev, start: t.start, v, h };
+    return { elev: t.elev, start: t.start, v, h, w };
+  }
+  // F: what the tilts say, lowest first, those of any other measurement than the echo each with the echo there (r). kind: what the smallest and the largest byte stand for (lo, hi), what is there where nothing is (none), whether small
+  // values are the strong ones (low) or both ends are (both), and by how much a strong one changes within a km (steep). wind: where it jumps by more than 40 m/s from one beam to the next the nearer one counts.
+  // Four bytes for each place, the northwest corner of the ground first: the value times how sure it is, how sure (half of it below the lowest beam, where no radar looks), the echo, times that too, and how the light falls on it.
+  function block(F, { lo, hi, none, low, both, steep }, wind) {
+    const n = Math.round(Math.sqrt(F[0].v.length)), N = n * n, M = N * FLOORS, V = new Float32Array(M).fill(NaN), E = F[0].r ? new Float32Array(M).fill(NaN) : V, K = new Uint8Array(M), G = new Float32Array(M), o = new Uint8Array(M * 4), last = F.length - 1, mix = (p, q, f, far) => p === p && q === q && !(far && Math.abs(p - q) > 40) ? p + (q - p) * f : f < .5 ? p : q;
+    for (let k = 0; k < N; k++) for (let z = 0, l = -1; z < FLOORS; z++) {
+      const H = z * RISE, c = z * N + k; while (l < last && F[l + 1].h[k] <= H) l++; const a = l < 0 ? F[0] : F[l], b = l < last ? F[l + 1] : a, f = l < 0 ? 1 : l < last ? (H - a.h[k]) / (b.h[k] - a.h[k] || 1) : 0; if (l === last && H - a.h[k] >= a.w[k]) break;      // above the highest beam only as far as that one is wide
+      V[c] = mix(a.v[k], b.v[k], f, wind); if (E !== V) E[c] = mix(a.r[k], b.r[k], f, false); K[c] = l < 0 ? 128 : 255;
+    }
+    const s = low ? -1 : 1, bare = none * s, up = CELL / RISE / 1.7, per = 1 / (2 * CELL * steep), one = 255 / (hi - lo), echo = 255 / ECHO; for (let c = 0; c < M; c++) { const v = V[c]; G[c] = v !== v ? bare : both ? Math.abs(v) : v * s; }
+    for (let z = 0, c = 0; z < FLOORS; z++) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++, c++) {
+      const v = V[c], q = c * 4; if (v !== v) { o[q + 3] = 128; continue; } const g = G[c], x = (i ? G[c - 1] : g) - (i < n - 1 ? G[c + 1] : g), y = (j < n - 1 ? G[c + n] : g) - (j ? G[c - n] : g), u = ((z ? G[c - N] : g) - (z < FLOORS - 1 ? G[c + N] : g)) * up, l = Math.sqrt(x * x + y * y + u * u) || 1;      // which way the strength falls there: that is the side it turns to the light, which comes from above and a little from the southwest
+      const b = (v - lo) * one, e = (E[c] - NONE) * echo; o[q] = (b < 0 ? 0 : b > 255 ? 255 : b) * K[c] / 255 + .5; o[q + 1] = K[c]; o[q + 2] = e > 0 ? (e > 255 ? 255 : e) * K[c] / 255 + .5 : 0; o[q + 3] = 128 + 127 * (u * .87 - x * .35 - y * .35) / l * Math.min(1, l * per);
+    }
+    return { data: o, n, nz: FLOORS, cell: CELL, rise: RISE };
   }
   // The heart of a storm that does not turn: its strongest echo from 1.5 to 9 km up, softly averaged, places near the middle counting more. [x, y] in km, or null if there is nothing worth it within reach.
   function core(Q, F, reach) {
-    const n = 2 * Math.round(Q.half / CELL) + 1, m = new Float32Array(n * n); for (const t of F) for (let k = 0; k < n * n; k++) if (F.length < 3 || t.h[k] > 1.5 && t.h[k] < 9) m[k] = Math.max(m[k], t.v[k] - 30);
-    const s = blur(m, n, 2.5); let best = 3, at = null; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = i * CELL - Q.half, y = Q.half - j * CELL, d = Math.hypot(x, y), g = s[j * n + i] * (1 - .5 * d / reach); if (d <= reach && g > best) { best = g; at = [x, y]; } }
+    const n = 2 * Math.round(Q.half / CELL) + 1, m = new Float32Array(n * n); for (const t of F) for (let k = 0; k < n * n; k++) if (t.v[k] > m[k] + 30 && (F.length < 3 || t.h[k] > 1.5 && t.h[k] < 9)) m[k] = t.v[k] - 30;
+    const s = blur(m, n, 1.9 / CELL); let best = 3, at = null; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = i * CELL - Q.half, y = Q.half - j * CELL, d = Math.hypot(x, y), g = s[j * n + i] * (1 - .5 * d / reach); if (d <= reach && g > best) { best = g; at = [x, y]; } }
     if (at) at.push(F.some(t => t.v.some((v, k) => v >= 40 && t.h[k] > 4.5 && Math.hypot((k % n) * CELL - Q.half - at[0], Q.half - (k / n | 0) * CELL - at[1]) < 6))); return at;      // and whether that is a storm: echo of 40 dBZ higher than 15,000 ft. In plain rain it ends at half of that
   }
-  // L: the shells. A number: around the echo of that many dBZ. [value, 1 or -1, least echo, km3]: around all that lies above (-1: below) that value, in echo of at least so many dBZ, bodies smaller than that left out.
-  // per: how much of the measurement weighs as much as 10 dBZ, where the two meet. share: L is a list of such lists then, one for each step of strength, and the strongest step is taken whose shells still hold that much
-  // of the lower half of the storm. That is where it turns. Further up blows the wind of the jet stream, and shells that fit it would leave the rotation out. Which step it was comes along, and whether there was
-  // echo enough to tell (sure). Before the storm has come into the box it is the first step, for want of a better one.
-  function body(Q, F, L, per = 1, share = 0) {
-    const n = 2 * Math.round(Q.half / CELL) + 1, N = n * n, E = new Float32Array(N * FLOORS).fill(NONE), last = F.length - 1; if (last < 0) return L.map(() => null); const R = F.map(t => t.r || t.v);
-    for (let k = 0; k < N; k++) for (let z = 0, l = -1; z < FLOORS - 1; z++) {
-      const H = z * RISE; while (l < last && F[l + 1].h[k] <= H) l++; const a = F[l], b = F[l + 1];
-      E[(z + 1) * N + k] = a && b ? R[l][k] + (R[l + 1][k] - R[l][k]) * (H - a.h[k]) / (b.h[k] - a.h[k] || 1) : a ? Math.max(NONE, R[l][k] - Math.max(0, H - a.h[k] - .4) * 25) : R[l + 1][k];
-    }
-    for (let z = 1; z < FLOORS; z++) for (let j = 0, k = z * N; j < n; j++) for (let i = 0; i < n; i++, k++) if (!i || !j || i === n - 1 || j === n - 1) E[k] = NONE;      // closed at the sides of the box. What reaches the ground stays open below
-    soften(E, n); let V = null, G = null, step = 0, sure = true; if (share || L.some(s => s.length)) { V = others(F, n); soften(V, n); G = new Float32Array(N * FLOORS); }
-    if (share) { const all = L.map(() => 0); let sum = 0; for (let k = N, q = N * (2 + LOW / RISE); k < q; k++) if (E[k] >= L[0][0][2]) { sum++; for (let i = 0; i < L.length && L[i].some(([at, up]) => (V[k] - at) * up > 0); i++) all[i]++; } sure = sum >= ENOUGH; for (let i = 1; i < L.length && sure; i++) if (all[i] >= share * sum) step = i; L = L[step]; }
-    const S = L.map(s => { if (!s.length) return shell(E, n, FLOORS, s, Q.half); const [at, up, echo, least] = s; for (let k = 0; k < G.length; k++) G[k] = V[k] === V[k] ? Math.min((V[k] - at) * up / per, (E[k] - echo) / 10) : -1; alone(G, n, least / CELL / CELL / RISE); return shell(G, n, FLOORS, 0, Q.half); }); return Object.assign(S, { step, sure });
-  }
-  // Any other measurement than echo at the levels of the grid, NaN where nobody knows. What a tilt could not tell (folded echoes, above all in the wind) the next ones below and above it do, if they are not too far from each other.
-  function others(F, n) {
-    const N = n * n, o = new Float32Array(N * FLOORS).fill(NaN), I = []; for (let k = 0; k < N; k++) {
-      I.length = 0; for (let l = 0; l < F.length; l++) if (F[l].v[k] === F[l].v[k]) I.push(l); if (!I.length) continue;
-      for (let z = 0, l = -1; z < FLOORS - 1; z++) {
-        const H = z * RISE; while (l < I.length - 1 && F[I[l + 1]].h[k] <= H) l++; const a = F[I[l]], b = F[I[l + 1]], p = a ? H - a.h[k] : 9, q = b ? b.h[k] - H : 9;
-        o[(z + 1) * N + k] = a && b && p + q < 5 ? a.v[k] + (b.v[k] - a.v[k]) * p / (p + q || 1) : p < 1 && p <= q ? a.v[k] : q < 1 || !a && !I[0] ? b.v[k] : NaN;      // below the lowest beam it goes on to the ground, as the echo does
-      }
-    }
-    return o;
-  }
-  // Every level a little softer: a node counts as much as the eight around it do together, what nobody knows not at all
-  function soften(f, n) {
-    const N = n * n, t = new Float32Array(N), W = [[0, 4], [1, 2], [-1, 2], [n, 2], [-n, 2], [n + 1, 1], [n - 1, 1], [1 - n, 1], [-n - 1, 1]];
-    for (let o = N; o < f.length; o += N) {
-      for (let j = 1; j < n - 1; j++) for (let i = 1, k = o + j * n + 1; i < n - 1; i++, k++) { let s = 0, w = 0; if (f[k] === f[k]) for (let q = 0; q < 9; q++) { const x = f[k + W[q][0]]; if (x === x) { s += x * W[q][1]; w += W[q][1]; } } t[k - o] = w ? s / w : NaN; }
-      for (let j = 1; j < n - 1; j++) for (let i = 1, k = o + j * n + 1; i < n - 1; i++, k++) f[k] = t[k - o];
-    }
-  }
-  // Bodies of less than so many nodes go: noise makes many small ones
-  function alone(f, n, least) {
-    const N = n * n, was = new Uint8Array(f.length), D = [1, -1, n, -n, N, -N]; for (let s = N; s < f.length; s++) {
-      if (!(f[s] > 0) || was[s]) continue; const q = [s]; was[s] = 1; for (let i = 0; i < q.length; i++) for (const d of D) { const k = q[i] + d; if (k >= N && k < f.length && f[k] > 0 && !was[k]) { was[k] = 1; q.push(k); } } if (q.length < least) for (const k of q) f[k] = -1;
-    }
-  }
-  // One shell as triangles. Each little cube of eight nodes that the surface goes through gets one point, in the middle of where it crosses the edges, and
-  // cubes around an edge that is crossed are joined. P: x and y as a part of half the box, z as a part of 20 km, and where the surface faces, all times 32000.
-  function shell(f, n, nz, s, half) {
-    const N = n * n, id = new Int32Array(N * nz).fill(-1), P = [], T = [], c = new Float64Array(8), E = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
-    for (let z = 0; z < nz - 1; z++) for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
-      const k = z * N + j * n + i; let m = 0; for (let d = 0; d < 8; d++) { c[d] = f[k + (d & 1) + (d >> 1 & 1) * n + (d >> 2) * N]; if (c[d] > s) m |= 1 << d; } if (!m || m === 255) continue;
-      let x = 0, y = 0, h = 0, g = 0; for (const [a, b] of E) { if ((m >> a & 1) === (m >> b & 1)) continue; const q = (s - c[a]) / (c[b] - c[a]); x += (a & 1) + ((b & 1) - (a & 1)) * q; y += (a >> 1 & 1) + ((b >> 1 & 1) - (a >> 1 & 1)) * q; h += (a >> 2) + ((b >> 2) - (a >> 2)) * q; g++; }
-      const X = c[0] - c[1] + c[2] - c[3] + c[4] - c[5] + c[6] - c[7], Y = c[2] + c[3] + c[6] + c[7] - c[0] - c[1] - c[4] - c[5], Z = c[0] + c[1] + c[2] + c[3] - c[4] - c[5] - c[6] - c[7], l = Math.hypot(X, Y, Z) || 1; id[k] = P.length / 6;
-      P.push((i + x / g - (n - 1) / 2) * CELL / half, ((n - 1) / 2 - j - y / g) * CELL / half, Math.max(0, z + h / g - 1) * RISE / 20, X / l, Y / l, Z / l);
-    }
-    const quad = (a, b, c, d, flip) => { if (a < 0 || b < 0 || c < 0 || d < 0) return; flip ? T.push(a, c, b, b, c, d) : T.push(a, b, c, b, d, c); };
-    for (let z = 1; z < nz - 1; z++) for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
-      const k = z * N + j * n + i, a = f[k] > s; if (a !== f[k + 1] > s) quad(id[k - n - N], id[k - N], id[k - n], id[k], a); if (a !== f[k + n] > s) quad(id[k - 1 - N], id[k - 1], id[k - N], id[k], a); if (a !== f[k + N] > s) quad(id[k - 1 - n], id[k - n], id[k - 1], id[k], a);
-    }
-    return { P: Int16Array.from(P, x => Math.round(x * 32000)), T: Uint32Array.from(T) };
-  }
-
-  root.ST3 = { win, polar, slant, high, airTilt, air, turn, centre, streams, mend, floor, cutTilt, cut, bodyTilt, body, core, blur, ease, clamp, FOLD, STEP, DZ, LEVELS, DT, POINTS };
+  root.ST3 = { win, polar, slant, high, airTilt, air, turn, centre, streams, mend, floor, cutTilt, cut, blockTilt, block, core, blur, ease, clamp, FOLD, STEP, DZ, LEVELS, DT, POINTS };
 })(typeof self !== 'undefined' ? self : this);
