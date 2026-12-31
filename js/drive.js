@@ -32,7 +32,7 @@ export class Drive {
   anew() { this.voice = new Voice(); this.opened = this.short = this.deaf = this.gone = this.sought = this.found = this.sharp = this.hazy = this.told = this.lacks = this.thinly = 0; this.began = this.woke = this.beaten = Date.now(); this.trail = []; this.v = 0; this.facts = []; if (this.pos && Date.now() - this.pos.t > 3e4) this.pos = { ...this.pos, old: true }; }
 
   start(mode = 'phone') {
-    if (S.drive) return; const E = ctx.engine; closeSheet(); if (S.deep) ctx.deep.stop(); play(false);
+    if (S.drive) return; const E = ctx.engine; closeSheet(); if (S.deep) ctx.deep.stop(); if (S.choosing) ctx.deep.leave(); play(false);
     this.was = { tab: S.tab, src: S.src, site: E.archive && S.before ? S.before.site : E.site, center: ctx.map.getCenter(), zoom: ctx.map.getZoom(), product: E.product, elev: E.elev }; this.k = mode === 'map' ? 1.5 : 1.25; this.mini = false; this.key = mode === 'phone' ? 'drive' : 'drive-' + mode; this.set = { voice: true, zoom: 1, ...store.get(this.key, {}) }; this.fresh();
     this.was.radar = S.radar; if (S.tab !== 'radar') tab('radar'); this.was.near = here(); S.drive = mode; ctx.split.sync(true);      // near: the radar tab's own view, whatever tab this was started from
     if (S.src !== 'site') setSource('site'); document.body.classList.add('drive', 'drive-' + mode); $('#drive').hidden = false; if (mode === 'map') $('#d-turn').after($('#d-trip')); else $('#d-bar').prepend($('#d-trip')); E.lean = true; this.sizes();

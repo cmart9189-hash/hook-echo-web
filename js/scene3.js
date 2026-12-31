@@ -37,7 +37,7 @@ void main(){
 }`, HEAD + `in vec4 v; in vec4 q; out vec4 o; uniform float u_a;
 void main(){
   float m = 1. - v.z, d = v.y > 0. ? sqrt(dot(v.xy, v.xy)) : abs(v.x), r = v.w * (1. - .82 * v.z), i = clamp(r - d + .5, 0., 1.) * q.a * m * sqrt(m), j = clamp((r + 1.2 - d) * .8 + .5, 0., 1.) * q.a * m * .8 * (1. - i);
-  o = vec4(mix(q.rgb, vec3(1.), .45 * m * m) * i + ${DARK} * j, i + j) * u_a;
+  o = vec4(mix(q.rgb, vec3(1.), .14 * m * m) * i + ${DARK} * j, i + j) * u_a;      // only a little white at the head: more of it, and all streaks look alike
 }`];
 const SHELL = [HEAD + `layout(location = 0) in vec3 p; layout(location = 1) in vec3 n; uniform mat4 u_m; uniform vec3 u_h; out vec3 w; out vec3 d; void main(){ w = p * u_h; d = n; gl_Position = u_m * vec4(w, 1.); }`,
   HEAD + `in vec3 w; in vec3 d; out vec4 o; uniform vec4 u_c; uniform vec3 u_e; uniform vec4 u_k;      // u_e: the eye. u_k: the cut, and what stands before it is left away

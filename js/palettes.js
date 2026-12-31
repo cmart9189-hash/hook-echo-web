@@ -26,6 +26,10 @@ const P = {
     [0, 34, 42, 46, .8], [3 * k, 70, 86, 92, 1], [8 * k, 40, 150, 90, 1], [13 * k, 236, 220, 60, 1], [19 * k, 250, 128, 30, 1], [26 * k, 226, 30, 40, 1], [34 * k, 240, 90, 220, 1], [40 * k, 255, 255, 255, 1]] },
 };
 P.SRV = P.VEL;
+// The echo tops, in thousands of feet, in about the colors that the Weather Service has for them: blue up to 20,000 feet, green to 35,000, yellow at 40,000, red from 50,000 on.
+P.TOP = { min: 0, max: 70, unit: 'thousand ft', brief: 'kft', dp: 0, ticks: [10, 20, 30, 40, 50, 60], s: [
+  [0, 58, 68, 96, .7], [5, 62, 88, 156, .9], [10, 74, 140, 204, 1], [15, 84, 196, 214, 1], [19.9, 104, 222, 190, 1], [20, 60, 208, 72, 1], [27, 24, 164, 40, 1], [34, 40, 116, 24, 1], [37, 150, 166, 20, 1], [40, 255, 222, 40, 1],
+  [45, 255, 168, 24, 1], [49.9, 255, 116, 16, 1], [50, 248, 30, 30, 1], [59.9, 150, 0, 24, 1], [60, 255, 96, 232, 1], [65, 176, 92, 246, 1], [70, 246, 240, 255, 1]] };
 // The speed of the wind on the national map, in the colors that the forecast maps have for the wind at 5,000 feet (air() in modelfields.js). There a calm is clear, here it is a dim blue: it says that the radars see it.
 P.WIND = { min: 0, max: 127 * k, wind: true, dp: 0, ticks: [20, 40, 60, 80, 100, 120], s: [
   [0, 58, 78, 108, .5], [11 * k, 64, 104, 160, .62], [19 * k, 44, 120, 200, .76], [27 * k, 24, 150, 184, .82], [36 * k, 24, 164, 98, .84], [44 * k, 100, 208, 136, .88], [51 * k, 255, 240, 110, .93],
@@ -51,6 +55,7 @@ export const PRODUCTS = [
   { id: 'VEL', name: 'Velocity', short: 'Velocity', m: 'VEL' },
   { id: 'SRV', name: 'Storm-relative velocity', short: 'Storm-relative', m: 'VEL' },
   { id: 'ROT', name: 'Rotation', short: 'Rotation', m: 'ROT' },
+  { id: 'TOP', name: 'Echo tops', short: 'Echo tops', m: 'TOP' },
   { id: 'CC', name: 'Correlation coefficient', short: 'Correlation', m: 'RHO' },
   { id: 'ZDR', name: 'Differential reflectivity', short: 'ZDR', m: 'ZDR' },
   { id: 'SW', name: 'Spectrum width', short: 'Spec. width', m: 'SW' },
@@ -80,5 +85,6 @@ export const windUnit = () => settings.radarWind;
 export const conv = (id, v) => P[id].wind ? v / (settings.radarWind === 'mph' ? MI / 3600 : KT) : v;
 export const unconv = (id, v) => P[id].wind ? v * (settings.radarWind === 'mph' ? MI / 3600 : KT) : v;
 export const unit = id => P[id].wind ? settings.radarWind : P[id].unit;
-export const show = (id, v) => { const p = P[id], x = conv(id, v); return (x > 0 && p.min < 0 && p.unit !== 'dBZ' && !p.wind ? '+' : '') + x.toFixed(p.dp) + (unit(id) ? ' ' + unit(id) : ''); };
+export const show = (id, v) => { if (id === 'TOP') return `${(Math.round(v) * 1000).toLocaleString()} ft`; const p = P[id], x = conv(id, v); return (x > 0 && p.min < 0 && p.unit !== 'dBZ' && !p.wind ? '+' : '') + x.toFixed(p.dp) + (unit(id) ? ' ' + unit(id) : ''); };
+export const reads = (id, q) => (q.over ? 'Over ' : '') + show(id, q.v);      // q: what sample() in radarlayer.js has read. over: the highest tilt still sees the echo, so that its top is somewhere above that
 export function colorAt(id, v) { const p = P[id], i = Math.max(0, Math.min(N - 1, Math.floor((v - p.min) / (p.max - p.min) * N))), L = lut(id); return [L[i * 4], L[i * 4 + 1], L[i * 4 + 2], L[i * 4 + 3]]; }

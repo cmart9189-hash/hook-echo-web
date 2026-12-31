@@ -2,8 +2,8 @@
 // There is only one map from the library. It draws itself once for every measurement, and all of those pictures but the last are copied onto canvases of their own. So the maps cannot
 // drift apart, and nothing is loaded or kept twice. What fingers and the mouse do on the others is handed to that one map, as if it had happened there.
 import { $, $$, settings, saveSettings, store, desk, web, foot, toast, clock, clamp } from './util.js';
-import { S, ctx, cells, chips, paint, valueAt, falling, fallSheet, colorKey, deckHeight } from './app.js';
-import { PRODUCTS, product, show } from './palettes.js';
+import { S, ctx, cells, chips, paint, valueAt, falling, fallSheet, topSheet, colorKey, deckHeight } from './app.js';
+import { PRODUCTS, product, show, reads } from './palettes.js';
 import { spot } from './ptype.js';
 import { ROOM } from './playback.js';
 
@@ -108,7 +108,7 @@ export class Split {
   note(p) {
     const E = this.E, f = E.frame, c = p.cur; if (p.late) return `Known from ${clock(E.since, 'date')} on`; if (!f) return '';
     if (!c) return p.s === undefined ? 'Loading' : f.vol.liveVol && !f.vol.ended ? 'Not in this scan yet' : 'Not in this scan'; if (c.product !== p.id) return `Loading ${product(p.id).short.toLowerCase()}`; if (f.vol.own) return 'Level III data';
-    if (p.k && f.sweep && Math.abs(c.s.elev - f.sweep.elev) > .2) return `At ${c.s.elev.toFixed(1)}°`;      // this scan has the measurement at another tilt only
+    if (p.k && f.sweep && c.s.elev !== null && f.sweep.elev !== null && Math.abs(c.s.elev - f.sweep.elev) > .2) return `At ${c.s.elev.toFixed(1)}°`;      // this scan has the measurement at another tilt only
     return p.k && (p.old || Math.abs(c.s.start - (f.sweep ? f.sweep.start : f.t)) > 45e3) ? `From ${clock(c.s.start)}` : '';      // the dish measures the wind a little after the echoes. More than that is worth a word
   }
   typed() { const p = this.on && this.panes.find(p => p.cur && p.cur.product === 'TYPE'); return p ? p.cur.s : null; }
@@ -123,7 +123,7 @@ export class Split {
   mark(at = this.at) {
     this.at = at; if (!this.on) return; const [w, h] = this.size, a = at || (S.inspect ? { x: w / 2, y: h / 2 } : null), q = a && this.map.unproject([a.x, a.y]); for (const p of this.panes) {
       const c = p.cur, v = q && c ? valueAt(q.lng, q.lat, c.s, c.product) : null, has = !!v && v.v !== null, kind = has && c.product === 'TYPE' ? falling(v, q.lat, q.lng) : null, points = has && (!kind || !!kind[1]);
-      put(p.v, 'text', !v ? '' : !has ? v.raw === 1 ? 'Range folded' : '' : kind ? kind[1] ? `${kind[0]}, ${show('TYPE', v.v)}` : kind[0] : show(c.product, v.v));
+      put(p.v, 'text', !v ? '' : !has ? v.raw === 1 ? 'Range folded' : '' : kind ? kind[1] ? `${kind[0]}, ${show('TYPE', v.v)}` : kind[0] : reads(c.product, v));
       p.mk.hidden = !points; if (points) p.mk.style.left = (kind ? spot(kind[1], v.v) : p.ends ? clamp((v.v - p.ends.a) / (p.ends.b - p.ends.a), 0, 1) : 0) * 100 + '%';
       p.x.hidden = !a || !!at && p.k === this.over; if (!p.x.hidden) p.x.style.transform = `translate(${Math.round(a.x)}px,${Math.round(a.y)}px)`; if (p.k) p.e.style.cursor = this.map.getCanvas().style.cursor;
     }
@@ -133,7 +133,7 @@ export class Split {
   pane(k) {
     const e = document.createElement('div'); e.className = k ? 'pane' : 'pane one'; e.innerHTML = `${k ? '<canvas class="pane-m"></canvas><canvas class="pane-w"></canvas>' : ''}<i class="pane-x" hidden></i><button class="pane-t"><span><b></b><output></output></span><span class="pane-k"><canvas></canvas><i hidden></i></span><small></small></button>`;
     const q = s => e.querySelector(s), p = { k, e, cur: null, was: null, twins: new Map(), x: q('.pane-x'), t: q('.pane-t'), name: q('b'), v: q('output'), bar: q('.pane-k canvas'), mk: q('.pane-k i'), note: q('small') }; if (k) { p.g = q('.pane-m').getContext('2d', { alpha: false }); p.w = q('.pane-w').getContext('2d'); this.hands(p); }
-    let had = true; p.t.addEventListener('pointerdown', () => { had = this.now === k; }, true); p.t.addEventListener('click', () => { if (had && this.now === k && p.cur && p.cur.product === 'TYPE') fallSheet(); else this.pick(k); had = true; });      // once more on the chosen one: what the colors mean
+    let had = true; p.t.addEventListener('pointerdown', () => { had = this.now === k; }, true); p.t.addEventListener('click', () => { const id = had && this.now === k && p.cur && p.cur.product; if (id === 'TYPE') fallSheet(); else if (id === 'TOP') topSheet(p.cur.s); else this.pick(k); had = true; });      // once more on the chosen one: what the colors mean
     for (const t of TOUCH) e.addEventListener(t, x => this.fingers(x), { capture: true, passive: false }); const last = this.panes[this.panes.length - 1]; (last ? last.e : $('#wind')).after(e); return p;
   }
 

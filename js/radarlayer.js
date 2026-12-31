@@ -47,7 +47,8 @@ float kind(ivec2 at){                            // a row of the colour table. T
   return k < 1.5 && (texelFetch(u_d, at, 0).r & 256u) != 0u ? 5. : k;              // 256: hail. Where it is cold enough for snow, a strong echo is melting snow
 }
 #else
-uint raw(int g, int r){ if (g < 0 || g >= u_size.x) return 0u; r = (r + u_size.y) % u_size.y; return texelFetch(u_d, ivec2(g, r), 0).r; }
+uniform uint u_mask;                             // for the echo tops 127: 128 is a mark on its own there (tops.js), for places where the storm goes on above what the radar sees
+uint raw(int g, int r){ if (g < 0 || g >= u_size.x) return 0u; r = (r + u_size.y) % u_size.y; return texelFetch(u_d, ivec2(g, r), 0).r & u_mask; }
 #endif
 float val(uint q){ return (float(q) - u_conv.y) / u_conv.x; }
 
@@ -76,6 +77,9 @@ void main(){
   if (q == 1u) { o = vec4(.31, .20, .38, 1.) * (.62 * u_alpha); return; }          // range folded
   if (u_storm.z > .5) x -= dot(u_storm.xy, to) / max(length(to), 1e-9);
   if (x < u_floor) discard;
+#ifndef TYPE
+  if (u_mask == 127u && (texelFetch(u_d, ivec2(max(g, 0), k), 0).r & 128u) != 0u) w *= .5;
+#endif
 #ifdef TYPE
   vec4 c = texture(u_p, vec2((x - u_rng.x) / (u_rng.y - u_rng.x), (kind(ivec2(clamp(g, 0, u_size.x - 1), k)) + .5) / 6.));
 #else
@@ -101,7 +105,7 @@ export class RadarLayer {
       const P = gl.createProgram(), u = {}; gl.attachShader(P, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(P, sh(gl.FRAGMENT_SHADER, FS(type)));
       gl.bindAttribLocation(P, 0, 'p'); gl.linkProgram(P);
       if (!gl.getProgramParameter(P, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(P));
-      for (const n of ['m', 'ext', 'd', 'p', 'lat', 'k', 'k2', 'gate', 'size', 'conv', 'rng', 'storm', 'floor', 'alpha', 'smooth', 'ta', 'tb', 'tw', 'tf']) u[n] = gl.getUniformLocation(P, 'u_' + n);
+      for (const n of ['m', 'ext', 'd', 'p', 'lat', 'k', 'k2', 'gate', 'size', 'conv', 'rng', 'storm', 'floor', 'alpha', 'smooth', 'mask', 'ta', 'tb', 'tw', 'tf']) u[n] = gl.getUniformLocation(P, 'u_' + n);
       return { P, u };
     };
     this.one = this.make(false); this.two = null;
@@ -169,18 +173,18 @@ export class RadarLayer {
     const K = series(s.lat), tilt = s.elev * RAD; gl.uniform2f(u.lat, Math.sin(s.lat * RAD), Math.cos(s.lat * RAD)); gl.uniform4f(u.k, ...K.slice(0, 4)); gl.uniform4f(u.k2, ...K.slice(4));
     gl.uniform4f(u.gate, d.r0, d.dr, Math.sin(tilt), Math.cos(tilt)); gl.uniform2i(u.size, d.ng, s.n); gl.uniform2f(u.conv, d.scale, d.offset); gl.uniform2f(u.rng, T.min, T.max);
     const st = product === 'SRV' && o.storm; gl.uniform3f(u.storm, st ? o.storm[0] : 0, st ? o.storm[1] : 0, st ? 1 : 0);
-    gl.uniform1f(u.floor, product === 'REF' || type ? o.floor : -999); gl.uniform1f(u.alpha, o.alpha);
+    gl.uniform1f(u.floor, product === 'REF' || type ? o.floor : -999); gl.uniform1f(u.alpha, o.alpha); if (!type) gl.uniform1ui(u.mask, product === 'TOP' ? 127 : 0xffff);
     gl.uniform1f(u.smooth, o.smooth ? (T.wind && product !== 'SW' || product === 'ROT' ? 2 : 1) : 0);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.CULL_FACE);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.bindVertexArray(null);
   }
 }
 
-// The value under a point: { v, raw, r (slant m), az }, for what falls also the marks of echo.js: 256 hail, 512 no precipitation, 1024 or debris.
+// The value under a point: { v, raw, r (slant m), az, over (see reads() in palettes.js) }, for what falls also the marks of echo.js: 256 hail, 512 no precipitation, 1024 or debris.
 export function sample(s, product, d, az, storm) {
   const q = s.d, r = KA * Math.sin(d / KA) / Math.cos(s.elev * RAD + d / KA), g = Math.round((r - q.r0) / q.dr), row = Math.floor(az / 360 * s.n) % s.n;
-  let raw = g >= 0 && g < q.ng ? q.data[row * q.ng + g] : 0; const mark = product === 'TYPE' ? raw & ~255 : 0; raw -= mark;
+  let raw = g >= 0 && g < q.ng ? q.data[row * q.ng + g] : 0; const mark = product === 'TYPE' ? raw & ~255 : product === 'TOP' ? raw & 128 : 0; raw -= mark;
   let v = raw > 1 ? (raw - q.offset) / q.scale : null;
   if (v !== null && product === 'SRV' && storm) v -= storm[0] * Math.sin(az * RAD) + storm[1] * Math.cos(az * RAD);
-  return { v, raw, r, az, mark };
+  return { v, raw, r, az, mark, over: product === 'TOP' && v !== null && mark > 0 };
 }

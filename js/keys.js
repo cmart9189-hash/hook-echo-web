@@ -18,7 +18,7 @@ function hint(b) { const k = b.id === 'play' ? 'space' : b.id === 'scrub' ? '←
 
 function key(e) {
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return; const { S, map, engine, models, raster, slice } = A, t = e.target, k = e.key, write = t.matches('input:not([type=range]):not([type=checkbox]),select,textarea');
-  if (k === 'Escape') { e.preventDefault(); if (slice.active) return slice.stop(); if ($('#sheet').classList.contains('on')) return A.closeSheet(); if (S.drive) return A.ctx.drive.stop(); if (desk.close()) return; if (S.deep) return A.ctx.deep.stop(); if (S.inspect) A.setInspect(false); return; }
+  if (k === 'Escape') { e.preventDefault(); if (slice.active) return slice.stop(); if ($('#sheet').classList.contains('on')) return A.closeSheet(); if (S.drive) return A.ctx.drive.stop(); if (desk.close()) return; if (S.deep) return A.ctx.deep.stop(); if (S.choosing) return A.ctx.deep.back(); if (S.inspect) A.setInspect(false); return; }
   const f = $('#f-q'); if (!write && f && k.length === 1 && k !== ' ' && $('#sheet').classList.contains('on')) return f.focus({ preventScroll: true });      // the letter itself goes into the field then
   if (write || S.drive) return; const F = S.src === 'site' ? engine : S.src === 'model' ? models : raster, on = MAPS.test(S.tab), way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[k], own = t.closest('button,a,summary');
   if (way) {

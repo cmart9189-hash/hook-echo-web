@@ -98,6 +98,7 @@ export class Odds {
     if (!N) return null; let b = null, d = 9e9; for (const s of N.F.S) { if (Math.abs(s.lat - lat) > 2 || Math.abs(s.lon - lon) > 2.6 || !ok(s)) continue; const q = O.at(s, N.dt), v = O.has(q.ring, lon, lat) ? -1 - s[by] : reach ? O.apart(q.ring, lat, lon).d : 9e9; if (v < d) { d = v; b = s; } } return b && d <= reach ? { s: b, ...N } : null;
   }
   tap(id, [lon, lat]) { const N = this.drawn, s = N && N.F.S.find(s => s.id === id), x = s ? { s, ...N } : this.near(lat, lon, 2e4); if (x) this.detail(x); return !!x; }      // a sign. By its place, if the loop has gone on to another file by now
+  place(id) { const N = this.drawn, s = N && N.F.S.find(s => s.id === id), q = s && O.at(s, N.dt); return q && { lat: q.lat, lng: q.lon }; }      // where the storm of a sign is. The sign itself stands beside it
   // Inside an outline. It waits a moment: a second tap within half a second zooms in, and any other touch means something else.
   touch(lat, lon) {
     const z = this.map.getZoom(), { by, from } = settings.odds, x = this.near(lat, lon, 0, this.now(), s => s[by] >= from && z >= ov.OUTLINED[O.level(s[by])], by), state = () => [S.tab, S.drive, this.view, this.map.getZoom().toFixed(2), $('#sheet').className, $('#sheet-t').textContent].join(), was = state();

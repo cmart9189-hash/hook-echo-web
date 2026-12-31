@@ -1,7 +1,7 @@
 // Tools: reading values, vertical slices, soundings anywhere, storm motion, and past storms.
 import { $, $$, esc, clock, dayClock, clamp, settings, saveSettings, store, toast, web, desk, say } from './util.js';
 import { inverse, dest, compass, MI, KT, FT, RAD } from './geo.js';
-import { lut, table, N, show, product } from './palettes.js';
+import { lut, table, N, show, reads, product } from './palettes.js';
 import * as ov from './overlays.js';
 import { MODELS } from './models.js';
 import { FIELDS } from './modelfields.js';
@@ -15,7 +15,7 @@ export const nearby = (lat, lng) => { const t = town(lat, lng); return !t ? 'Thi
 export function openTools(at) {
   const c = at || ctx.map.getCenter(), t = town(c.lat, c.lng), near = t ? t.d < 3 ? `${t.n}, ${t.s}` : `${Math.round(t.d / 1.609)} mi ${compass(t.az)} of ${t.n}` : 'This spot', v = at && at.v, m = at && at.m && ctx.models.shown, dish = S.src === 'site' || S.src === 'national', then = S.src === 'site' && S.tab !== 'outlook' && ctx.engine.archive ? ctx.odds.time()[0] : null, close = at && nearest(c.lat, c.lng, 1, then || undefined).s[0];
   const id = at && at.id || ctx.engine.drawn, w = v && v.v !== null && id === 'TYPE' ? falling(v, c.lat, c.lng)[0] : '';
-  const b = sheet(at ? near : 'Tools', `${v && v.v !== null ? `<p style="margin-bottom:6px"><b class="num" style="font-size:24px">${w || show(id, v.v)}</b> <span class="mute">${w ? show('TYPE', v.v) : product(id).name.toLowerCase()}, ${(Math.round(v.h / FT / 100) * 100).toLocaleString()} ft up, ${Math.round(v.d / MI)} mi from ${ctx.engine.site}</span></p>` : ''}${m ? `<p style="margin-bottom:6px"><b class="num" style="font-size:24px">${at.m.text}</b> <span class="mute">${FIELDS[m.field].n} · ${MODELS[m.model].n} · ${dayClock(m.frame.t)}</span></p>` : ''}${at && at.n && at.n.v !== null ? `<p style="margin-bottom:6px"><b class="num" style="font-size:24px">${at.n.text}</b> <span class="mute">${at.n.more}</span></p>` : ''}${at ? '<div class="part" id="s-odds"></div>' : ''}
+  const b = sheet(at ? near : 'Tools', `${v && v.v !== null ? `<p style="margin-bottom:6px"><b class="num" style="font-size:24px">${w || reads(id, v)}</b> <span class="mute">${w ? show('TYPE', v.v) : product(id).name.toLowerCase()}, ${id === 'TOP' ? '' : (Math.round(v.h / FT / 100) * 100).toLocaleString() + ' ft up, '}${Math.round(v.d / MI)} mi from ${ctx.engine.site}</span></p>` : ''}${m ? `<p style="margin-bottom:6px"><b class="num" style="font-size:24px">${at.m.text}</b> <span class="mute">${FIELDS[m.field].n} · ${MODELS[m.model].n} · ${dayClock(m.frame.t)}</span></p>` : ''}${at && at.n && at.n.v !== null ? `<p style="margin-bottom:6px"><b class="num" style="font-size:24px">${at.n.text}</b> <span class="mute">${at.n.more}</span></p>` : ''}${at ? '<div class="part" id="s-odds"></div>' : ''}
     ${at ? '' : act('inspect', 'cross', S.inspect ? 'Stop reading values' : 'Read values', 'A crosshair shows the number under it')}${at && !dish ? '' : act('slice', 'slice', 'Cross-section', at ? 'Cut the storm through this spot' : 'Cut through a storm to see how tall the core is')}${at && !dish ? '' : act('deep', 'cube', 'Storm in 3D', at ? 'Walk around the storm that is here' : 'Walk around a storm and see the air move through it')}${act('sound', 'sounding', 'Sounding', `CAPE, shear and spin over ${at ? 'this spot' : 'the middle of the map'}, from the HRRR`)}
     ${at ? act('way', 'way', 'Directions to here', 'Hook Echo shows and speaks the way') + act('place', 'star', 'Save this place', say('Adds it to the forecast and phone alerts', 'Adds it to the forecast and the alerts')) + act('radar', 'radar', 'Use the nearest radar', close) + `<div id="s-near">${act('near', 'path', 'Tornadoes near here', 'Within 25 miles since 1950')}</div>` : act('motion', 'forecast', 'Storm motion', 'What storm-relative velocity subtracts: ' + label()) + act('past', 'clock', 'Past storms', 'Replay any US radar back to 1991') + (web ? web.tools() : '')}`, { peek: !!at });
   b.onclick = e => {
@@ -56,7 +56,7 @@ export function openHistory() {
 export class Slice {
   constructor() { this.active = false; this.at = 0; }
   start(c) {
-    if (S.deep) ctx.deep.stop(); if (S.src !== 'site') setSource('site'); if (!ctx.engine.frame) return toast('Wait for a scan to load first'); this.stop(); this.active = true; this.gen = (this.gen || 0) + 1; this.busy = this.again = false; setInspect(false); ctx.split.sync();
+    if (S.deep) ctx.deep.stop(); if (S.choosing) ctx.deep.leave(); if (S.src !== 'site') setSource('site'); if (!ctx.engine.frame) return toast('Wait for a scan to load first'); this.stop(); this.active = true; this.gen = (this.gen || 0) + 1; this.busy = this.again = false; setInspect(false); ctx.split.sync();
     const half = clamp(9e6 / 2 ** ctx.map.getZoom(), 15e3, 9e4), [a, b] = [270, 90].map(az => dest(c.lat, c.lng, az, half)); this.mid = this.grip(2, a); this.m = [this.grip(0, a), this.grip(1, b)]; this.line(); ctx.map.on('move', this.near = () => this.fit());
     sheet('Cross-section', '<p class="mute" id="sl-t">Loading…</p><canvas id="sl-c" style="width:100%;height:230px;margin-top:8px"></canvas><p class="dim small" id="sl-n" style="margin-top:6px;min-height:42px"></p><div class="btns"><button class="btn alt" data-x="deep">See the storm in 3D</button></div>', { peek: true, onclose: () => this.stop() })
       .onclick = e => { if (!e.target.closest('[data-x=deep]')) return; const L = this.m.map(m => m.getLngLat().toArray()); closeSheet(); ctx.deep.start({ lng: (L[0][0] + L[1][0]) / 2, lat: (L[0][1] + L[1][1]) / 2 }, { reach: 16, line: L }); };
@@ -100,7 +100,7 @@ export class Slice {
     if (desk() && f && f.t !== this.t && !S.playing) this.late = setTimeout(() => { if (this.active && !S.playing) this.pull(); }, 500);
   }
   async run(g) {
-    const E = ctx.engine, at = this.id = ctx.split.id, say = t => { const e = $('#sl-t'); if (e && g === this.gen) e.textContent = t; }, P = { ROT: 'REF', SRV: 'VEL', TYPE: 'REF' }[at] || at, m = P === 'CC' ? 'RHO' : P === 'SW' ? 'REF' : P, id = m === 'RHO' ? 'CC' : m === 'REF' ? 'REF' : at === 'SRV' ? 'SRV' : P, how = 'Drag A or B to move the cut.'; this.t = (E.frame || {}).t;
+    const E = ctx.engine, at = this.id = ctx.split.id, say = t => { const e = $('#sl-t'); if (e && g === this.gen) e.textContent = t; }, P = { ROT: 'REF', SRV: 'VEL', TYPE: 'REF', TOP: 'REF' }[at] || at, m = P === 'CC' ? 'RHO' : P === 'SW' ? 'REF' : P, id = m === 'RHO' ? 'CC' : m === 'REF' ? 'REF' : at === 'SRV' ? 'SRV' : P, how = 'Drag A or B to move the cut.'; this.t = (E.frame || {}).t;
     try {
       const f = await E.full(x => say(`Loading every tilt, ${Math.round(x * 100)}%. ${how}`)); if (g !== this.gen || !f) return;
       const [a, b] = this.m.map(m => m.getLngLat()), L = inverse(a.lat, a.lng, b.lat, b.lng), nx = 260, nz = 110, top = 65000 * FT, s = f.sweep || E.frame.sweep || E.place({}), pts = Array.from({ length: nx }, (_, i) => { const [lo, la] = dest(a.lat, a.lng, L.az, L.d * i / (nx - 1)), q = inverse(s.lat, s.lon, la, lo); return { s: q.d, az: q.az }; });

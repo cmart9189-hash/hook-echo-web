@@ -36,14 +36,15 @@
 
   // ---- NOAA's map ----
   // { w, s, e, n: its edges, nx, ny, d: degrees for one point, at: for every block its place in cells (0: no echo, 1: not seen by any radar), cells, near: how far it is to the next echo, one number for every 4 by 4 points }
-  // The values are those of N0B: v stands for v / 2 - 33 dBZ, 0 for no echo. gz: the file, unzip(bytes, kind) gives back a stream.
-  async function map(gz, unzip) {
+  // The values are those of N0B: v stands for v / 2 - 33 dBZ, 0 for no echo. In the map of the echo tops (tops) it stands for v / 10 km. gz: the file, unzip(bytes, kind) gives back a stream.
+  const KFT = 3.28084 / 10;                                         // from that to thousands of feet
+  async function map(gz, unzip, tops) {
     const all = async s => new Uint8Array(await new Response(s).arrayBuffer()), b = await all(unzip(gz, 'gzip')), v = new DataView(b.buffer, b.byteOffset, b.length); let p = 16, G = null, png = null, R = 0, E = 0, D = 0;
     if (b.length < 200 || v.getUint32(0) !== 0x47524942) throw new Error('Not a map');
     while (p + 5 < b.length) { const n = v.getUint32(p), k = b[p + 4]; if (n === 0x37373737 || !n) break; if (k === 3) G = { nx: v.getUint32(p + 30), ny: v.getUint32(p + 34), n: v.getInt32(p + 46) / 1e6, w: v.getUint32(p + 50) / 1e6, dx: v.getUint32(p + 63) / 1e6, dy: v.getUint32(p + 67) / 1e6, scan: b[p + 71] }; if (k === 5) { if (v.getUint16(p + 9) !== 41 || b[p + 19] !== 16) throw new Error('Packed in another way'); R = v.getFloat32(p + 11); E = v.getInt16(p + 15); D = v.getInt16(p + 17); } if (k === 7) png = b.subarray(p + 5, p + n); p += n; }
     if (!G || !png || G.scan || png[0] !== 0x89 || Math.abs(G.dx - G.dy) > 1e-6) throw new Error('Another kind of map'); const { nx, ny } = G, d = G.dx, parts = [], h = new DataView(png.buffer, png.byteOffset, png.length);
     for (let q = 8; q + 12 <= png.length;) { const n = h.getUint32(q), k = h.getUint32(q + 4); if (k === 0x49484452 && (h.getUint32(q + 8) !== nx || h.getUint32(q + 12) !== ny || png[q + 16] !== 16 || png[q + 17] || png[q + 20])) throw new Error('Another kind of picture'); if (k === 0x49444154) parts.push(png.subarray(q + 8, q + 8 + n)); q += 12 + n; }
-    const k = new Uint8Array(65536), F = 10 ** -D * 2 ** (E > -100 && E < 100 ? E : 0); for (let x = 0; x < 65536; x++) { const z = R * 10 ** -D + (x << 8 & 0xff00 | x >> 8) * F; k[x] = z < -500 ? NONE : z < -32 ? 0 : Math.min(250, Math.max(2, Math.round((z + 33) * 2))); }      // by the two bytes of a number the way they lie in the file, the high one first
+    const k = new Uint8Array(65536), F = 10 ** -D * 2 ** (E > -100 && E < 100 ? E : 0); for (let x = 0; x < 65536; x++) { const z = R * 10 ** -D + (x << 8 & 0xff00 | x >> 8) * F; k[x] = tops ? z < -2 ? NONE : z <= 0 ? 0 : Math.min(250, Math.max(1, Math.round(z * 10))) : z < -500 ? NONE : z < -32 ? 0 : Math.min(250, Math.max(2, Math.round((z + 33) * 2))); }      // by the two bytes of a number the way they lie in the file, the high one first
     const bx = Math.ceil(nx / B), by = Math.ceil(ny / B), at = new Uint16Array(bx * by), qx = Math.ceil(nx / 4), qy = Math.ceil(ny / 4), any = new Uint8Array(qx * qy), long = nx * 2, wide = bx * B; let cells = new Uint8Array(4096 * B * B), used = 2; cells.fill(NONE, B * B, 2 * B * B);
     let cur = new Uint8Array(long), old = new Uint8Array(long), one = new Uint16Array(cur.buffer), two = new Uint16Array(old.buffer), kind = -1, x = 0, j = 0; const strip = new Uint8Array(wide * B), or = new Uint8Array(bx), and = new Uint8Array(bx).fill(NONE);
     const block = rows => {                                        // sixteen lines are in: keep the blocks with something in them
@@ -140,8 +141,8 @@
   const luts = new Map(); function gates(s) {
     const key = [s.dr, s.ng, s.elev].join(); let g = luts.get(key); if (!g) { if (luts.size > 24) luts.clear(); luts.set(key, g = new Uint16Array(65536)); for (let k = 0; k < 65536; k++) { const c = (k + .5) * STEP / KA; g[k] = Math.min(65535, Math.floor(KA * Math.sin(c) / Math.cos(s.elev * RAD + c) / s.dr)); } } return g;
   }
-  // The values of NOAA's maps M in one square of the web map, as in N0B (0: no echo, NONE: not seen). A point that covers several of theirs shows the mean strength of the echoes in it, if they fill at least a third.
-  function noaa({ z, x, y, n }, M) {
+  // The values of NOAA's maps M in one square of the web map, as in N0B (0: no echo, NONE: not seen). A point that covers several of theirs shows the mean strength of the echoes in it, if they fill at least a third, and of the echo tops (most) the highest one.
+  function noaa({ z, x, y, n }, M, most = false) {
     const w = 2 ** z, out = new Uint8Array(n * n).fill(NONE), lat = j => Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + j / n) / w))) / RAD;
     for (const m of M) {
       const c0 = column(m, x / w * 360 - 180), dx = 360 / w / n / m.d; if (c0 >= m.nx && c0 + n * dx < 360 / m.d) continue; const row = new Float64Array(n + 1); for (let j = 0; j <= n; j++) row[j] = (m.n - lat(j)) / m.d; if (row[n] <= 0 || row[0] >= m.ny) continue;
@@ -149,9 +150,9 @@
       for (let j = 0; j < n; j++) {
         const y0 = row[j], dy = row[j + 1] - y0, ky = Math.max(1, Math.min(8, Math.round(dy))); if (y0 + dy <= 0 || y0 >= m.ny) continue;
         for (let i = 0, o = j * n; i < n; i++, o++) {
-          if (out[o] !== NONE) continue; let sum = 0, c = 0, all = 0, last = 0;
-          for (let b = 0; b < ky; b++) { const q = Math.floor(y0 + (b + .5) / ky * dy); if (q < 0 || q >= m.ny) continue; for (let a = 0; a < k; a++) { let p = Math.floor(c0 + (i + (a + .5) / k) * dx); if (p >= turn) p -= turn; if (p < 0 || p >= m.nx) continue; const v = m.cells[(m.at[(q >> 4) * m.bx + (p >> 4)] * B + (q & 15)) * B + (p & 15)]; if (v === NONE) continue; all++; if (v) { c++; last = v; sum += POWER[v]; } } }
-          if (all) out[o] = c * 3 < all ? 0 : c === 1 ? last : c ? Math.round(20 * Math.log10(sum / c)) : 0;
+          if (out[o] !== NONE) continue; let sum = 0, c = 0, all = 0, last = 0, hi = 0;
+          for (let b = 0; b < ky; b++) { const q = Math.floor(y0 + (b + .5) / ky * dy); if (q < 0 || q >= m.ny) continue; for (let a = 0; a < k; a++) { let p = Math.floor(c0 + (i + (a + .5) / k) * dx); if (p >= turn) p -= turn; if (p < 0 || p >= m.nx) continue; const v = m.cells[(m.at[(q >> 4) * m.bx + (p >> 4)] * B + (q & 15)) * B + (p & 15)]; if (v === NONE) continue; all++; if (v) { c++; last = v; sum += POWER[v]; if (v > hi) hi = v; } } }
+          if (all) out[o] = c * 3 < all ? 0 : most ? hi : c === 1 ? last : c ? Math.round(20 * Math.log10(sum / c)) : 0;
         }
       }
     } return out;
@@ -297,7 +298,7 @@
   // One worker has all that belongs to its moments of the loop. Asked for a square it either draws it, or says what it lacks: maps: NOAA's maps, need: radars whose latest scan it does not know, load: scans it does not have (any more), each to be handed over with m gates put together.
   // scans: for each radar the name of its scan for this moment, or null if there is none.
   function serve() {
-    const L2 = root.L2, held = new Map(), unzip = (b, kind) => new Blob(Array.isArray(b) ? b : [b]).stream().pipeThrough(new DecompressionStream(kind)), OWN = { ref: 'N0B', type: 'N0B', vel: 'N0G', wind: 'N0G' }; let L = [], size = 0, room = 1e8, T = {}, rain = [], tints = new Map();
+    const L2 = root.L2, held = new Map(), unzip = (b, kind) => new Blob(Array.isArray(b) ? b : [b]).stream().pipeThrough(new DecompressionStream(kind)), OWN = { ref: 'N0B', type: 'N0B', vel: 'N0G', wind: 'N0G' }; let L = [], size = 0, room = 1e8, T = {}, rain = [], peaks = null, tints = new Map();
     const drop = k => { const h = held.get(k); if (h) { held.delete(k); size -= h.b; } }, keep = (k, v, b) => { drop(k); held.set(k, { v, b }); size += b; return v; }, get = k => { const h = held.get(k); if (!h) return null; held.delete(k); held.set(k, h); return h.v; };      // what was used last stands at the end
     const trim = () => { for (const k of held.keys()) { if (size <= room) break; drop(k); } };
     const pick = (t, v) => t.L[Math.max(0, Math.min(t.L.length - 1, Math.floor((v - t.min) / (t.max - t.min) * t.L.length)))];
@@ -315,24 +316,24 @@
     const maps = zones => { const M = zones.map(k => get('m' + k)), lack = zones.filter((_, i) => !M[i]); return lack.length ? { lack } : { M }; };
     const OPS = {
       async init({ wasm, sites, colors, most }) { await L2.init(wasm); L = sites.map(([s, hide]) => site(s, hide)); T = colors; room = most; },
-      async map({ key, b }) { const m = await map(b, unzip); keep('m' + key, m, m.cells.length + m.near.length + 2 * m.at.length); },
+      async map({ key, b }) { const m = await map(b, unzip, /EchoTop/.test(key)); keep('m' + key, m, m.cells.length + m.near.length + 2 * m.at.length); },
       put({ key, m, b }) { let s = read(b, x => L2.bunzip(x)); if (s.code === 154) mend(s); if (m > 1) s = coarse(s, m); keep(key + ':' + m, s, s.data.length); },
       tile(q) {
         const { kind, z, x, y, n, zones, floor } = q, { M, lack } = maps(zones); if (lack) return { maps: lack }; let v = null, p = null, more = null;      // more: { on: how many radars drew this square, off: which ones around have no scan for this moment, wet: is there weather in it at all }
-        if (kind === 'map' || z < 7 && OWN[kind] === 'N0B') { v = noaa(q, M); for (let o = 0; o < v.length; o++) if (v[o] === NONE) v[o] = 0; }
+        if (kind === 'map' || kind === 'top' || z < 7 && OWN[kind] === 'N0B') { v = noaa(q, M, kind === 'top'); for (let o = 0; o < v.length; o++) if (v[o] === NONE) v[o] = 0; }
         else {
           const wind = kind === 'wind', own = OWN[kind] === 'N0G', m = wind ? 4 : fine(z, y, n), { P, S, need, load, off } = gather(q, M, own, k => wind ? blown(k) : sweep(k, m), wind ? TALL : undefined); if (need.length || load.length) return { need, load, m };
           if (wind) { const W = new Array(L.length).fill(null); P.used.forEach((u, k) => { W[u[0]] = S[k]; }); p = speed(L, W, q, M, T.wind.L, T.wind.max); } else if (kind === 'vel') p = fade(P, S, M, tint); else v = draw(P, S, M);
           more = { on: S.filter(Boolean).length, off: [...off].map(i => L[i].id), wet: false }; if (off.size && own) { const H = M.map(g => lines(q, g)); for (let i = 0; i < 256 && !more.wet; i++) more.wet = away(M, H, ((i & 15) + .5) * n >> 4, ((i >> 4) + .5) * n >> 4) <= NEAR.wind; }
         }
-        if (kind === 'type') return { v, ...more }; if (v) { const c = echo(floor); p = new Uint32Array(n * n); for (let o = 0; o < p.length; o++) p[o] = c[v[o]]; }
+        if (kind === 'type') return { v, ...more }; if (v) { const c = kind === 'top' ? peaks = peaks || Uint32Array.from({ length: 256 }, (_, v) => v && v !== NONE ? pick(T.top, v * KFT) : 0) : echo(floor); p = new Uint32Array(n * n); for (let o = 0; o < p.length; o++) p[o] = c[v[o]]; }
         return { p, ...more };      // the bare points: a picture made in here comes out empty or as another one in one of three cases with Safari's engine
       },
       // What the map shows at a place: { v: dBZ or m/s, null for none, id, d, az, h: which radar, how far, in which direction from it and how high it looks, t: when it looked } or, for the wind, { u, v, m: from how many radars }. What the square was drawn from may be gone by now, see trim(): then it says what it lacks, like tile().
       probe({ kind, z, lat, lon, n, zones, scans }) {
-        const { M, lack } = maps(zones); if (lack) return { maps: lack }; const own = OWN[kind], G = M.map(m => { const i = column(m, lon), j = (m.n - lat) / m.d; return i < m.nx && j >= 0 && j < m.ny ? point(m, Math.floor(i), Math.floor(j)) : NONE; }), all = G.find(v => v !== NONE), hsr = { v: all ? all / 2 - 33 : null };
+        const { M, lack } = maps(zones); if (lack) return { maps: lack }; const own = OWN[kind], G = M.map(m => { const i = column(m, lon), j = (m.n - lat) / m.d; return i < m.nx && j >= 0 && j < m.ny ? point(m, Math.floor(i), Math.floor(j)) : NONE; }), all = G.find(v => v !== NONE), hsr = { v: !all ? null : kind === 'top' ? all * KFT : all / 2 - 33 };
         const H = M.map(m => { const i = column(m, lon) / 4 - .5, j = (m.n - lat) / m.d / 4 - .5; return { I: [i < 0 || i > m.qx - 1 ? -1 : Math.min(i, m.qx - 1.001)], J: [j < 0 || j > m.qy - 1 ? -1 : Math.min(j, m.qy - 1.001)] }; }), d = away(M, H, 0, 0);
-        if (kind === 'map' || z < 7 && own === 'N0B') return hsr; if (d > (own === 'N0B' ? NEAR.rain : NEAR.wind)) return { v: null };
+        if (kind === 'map' || kind === 'top' || z < 7 && own === 'N0B') return hsr; if (d > (own === 'N0B' ? NEAR.rain : NEAR.wind)) return { v: null };
         const seen = key => [1, 2, 4].map(m => get(key + ':' + m)).find(Boolean) || null, value = (s, w, d, az, g, ray) => { const v = g < w.ng ? w.data[ray * w.ng + g] : 0; return { v: v > 1 ? w.a + w.b * v : null, fold: v === 1, id: s.id, d, az, h: best([s], lat, lon, own === 'N0G').h, t: w.t }; }, w = 2 ** z, x = (lon + 180) / 360 * w, y = (.5 - Math.asinh(Math.tan(lat * RAD)) / 2 / Math.PI) * w, m = kind === 'wind' ? 4 : fine(z, Math.floor(y), n);
         if (own === 'N0G') {      // from the same scans as the square. A radar that nothing is known of (any more) was silent when that was drawn
           const wind = kind === 'wind', all = scans => gather({ z, x: Math.floor(x), y: Math.floor(y), n, scans }, M, true, k => wind ? blown(k) : sweep(k, m) || seen(k), wind ? TALL : undefined); let g = all(scans); if (g.need.length) g = all({ ...scans, ...Object.fromEntries(g.need.map(id => [id, null])) }); const { P, S } = g, near = s => Math.hypot(s.lat - lat, ((s.lon - lon) % 360 + 540) % 360 * Math.cos(lat * RAD) - 180 * Math.cos(lat * RAD)) < 2.8, lost = P.used.map(([i], q) => !S[q] && near(L[i]) && scans[L[i].id]).filter(k => g.load.includes(k)); if (lost.length) return { load: lost, m };      // only what can count at this place

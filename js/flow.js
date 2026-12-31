@@ -86,7 +86,7 @@ export class Flow {
     if (!this.on || src !== S.src || at !== this.at) return; this.show(f ? this.kept.get(k) || null : null, m, P);
   }
   keep(k, v) { this.kept.set(k, v); if (this.kept.size > Math.max(32, this.E.frames.length + 6)) this.kept.delete(this.kept.keys().next().value); }
-  key(f) { return f.mos ? ['n', f.t, ctx.nation.have(f.t)].join() : ['r', f.vol.id, f.t, f.count, f.sweep.elev.toFixed(1), this.E.wind && this.E.wind.from].join(); }
+  key(f) { return f.mos ? ['n', f.t, ctx.nation.have(f.t)].join() : ['r', f.vol.id, f.t, f.count, (f.sweep.elev || 0).toFixed(1), this.E.wind && this.E.wind.from].join(); }
   // What the radar measured in scan f, worked out once.
   radar(f, win, at) {
     const k = this.key(f), id = k + at; if (this.jobs.has(id)) return this.jobs.get(id);

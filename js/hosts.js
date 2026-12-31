@@ -1,3 +1,3 @@
 // Made by tools/web.mjs from native/hosts.txt and native/version.txt.
 export const HOSTS = ["unidata-nexrad-level2.s3.amazonaws.com","unidata-nexrad-level2-chunks.s3.amazonaws.com","unidata-nexrad-level3.s3.amazonaws.com","unidata-nexrad-level3.s3.us-east-1.amazonaws.com","unidata-nexrad-level3.s3.dualstack.us-east-1.amazonaws.com","api.weather.gov","mesonet.agron.iastate.edu","mapservices.weather.noaa.gov","www.spc.noaa.gov","api.open-meteo.com","gibs.earthdata.nasa.gov","nowcoast.noaa.gov","noaa-mrms-pds.s3.amazonaws.com","noaa-hrrr-bdp-pds.s3.amazonaws.com","noaa-rap-pds.s3.amazonaws.com","noaa-rrfs-ops-pds.s3.amazonaws.com","noaa-gfs-bdp-pds.s3.amazonaws.com","ecmwf-open-data.storage.googleapis.com","valhalla1.openstreetmap.de","router.project-osrm.org","photon.komoot.io","geocoding.geo.census.gov"];
-export const VERSION = "2.8";
+export const VERSION = "2.9";
